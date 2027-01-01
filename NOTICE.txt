@@ -1,0 +1,17 @@
+PodBridge is not affiliated with, authorized by or endorsed by Apple Inc.
+AirPlay and HomePod are trademarks of Apple Inc. and are mentioned only to describe compatibility.
+PodBridge contains no Apple code, keys or certificates.
+
+PodBridge is a Rust rewrite of the original PodBridge, Copyright (c) 2026 Heymez0, MIT
+https://github.com/Heymez0/PodBridge
+
+The AirPlay 2 protocol sequence was reimplemented using these projects as a reference
+(no code was copied):
+
+- airplay2-sender-cpp, Copyright (c) 2026 Andreas Wendorf (Akustikrausch), Apache-2.0
+  https://github.com/akustikrausch/airplay2-sender-cpp
+- pyatv, Copyright (c) Pierre Ståhl, MIT
+  https://github.com/postlund/pyatv
+
+The Rust libraries used, with their versions, are listed in rust/Cargo.lock and rust/setup/Cargo.lock.
+Their licenses are on https://crates.io.

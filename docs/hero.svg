@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="640" viewBox="0 0 1600 640">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#0F1318"/><stop offset="1" stop-color="#1B2028"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#4CC2FF" stop-opacity=".22"/><stop offset="1" stop-color="#4CC2FF" stop-opacity="0"/></radialGradient>
+    <radialGradient id="pod" cx=".5" cy=".38" r=".62"><stop stop-color="#5A5F68"/><stop offset=".7" stop-color="#2E3238"/><stop offset="1" stop-color="#1E2126"/></radialGradient>
+    <radialGradient id="top" cx=".5" cy=".5" r=".5"><stop stop-color="#7FD4FF" stop-opacity=".95"/><stop offset=".55" stop-color="#4C8DFF" stop-opacity=".55"/><stop offset="1" stop-color="#4C8DFF" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="1600" height="640" rx="32" fill="url(#bg)"/>
+  <ellipse cx="1240" cy="330" rx="520" ry="400" fill="url(#glow)"/>
+  <g font-family="Segoe UI,Arial,Helvetica,sans-serif">
+    <text x="80" y="112" font-size="18" letter-spacing="4" fill="#4CC2FF">WINDOWS  ·  AIRPLAY 2  ·  HOMEPOD</text>
+    <text x="74" y="231" font-size="104" font-weight="700" letter-spacing="-4" fill="#F4F6F8">PodBridge</text>
+    <text x="80" y="294" font-size="29" fill="#C3C8D0">Your PC's sound, on your HomePod.</text>
+    <text x="80" y="341" font-size="23" fill="#8E95A0">Every app, one click, no audio driver.</text>
+    <rect x="80" y="412" width="170" height="48" rx="24" fill="#FFFFFF" fill-opacity=".065" stroke="#FFFFFF" stroke-opacity=".15"/>
+    <text x="165" y="443" text-anchor="middle" font-size="20" fill="#E5E8EC">Lossless</text>
+    <rect x="266" y="412" width="190" height="48" rx="24" fill="#FFFFFF" fill-opacity=".065" stroke="#FFFFFF" stroke-opacity=".15"/>
+    <text x="361" y="443" text-anchor="middle" font-size="20" fill="#E5E8EC">Volume keys</text>
+    <rect x="472" y="412" width="170" height="48" rx="24" fill="#FFFFFF" fill-opacity=".065" stroke="#FFFFFF" stroke-opacity=".15"/>
+    <text x="557" y="443" text-anchor="middle" font-size="20" fill="#E5E8EC">Video sync</text>
+    <rect x="658" y="412" width="150" height="48" rx="24" fill="#FFFFFF" fill-opacity=".065" stroke="#FFFFFF" stroke-opacity=".15"/>
+    <text x="733" y="443" text-anchor="middle" font-size="20" fill="#E5E8EC">Stereo</text>
+
+    <!-- PC -->
+    <rect x="930" y="190" width="300" height="196" rx="16" fill="#0C0F13" stroke="#5B6470"/>
+    <rect x="943" y="203" width="274" height="170" rx="9" fill="#151A21"/>
+    <rect x="1048" y="236" width="150" height="112" rx="10" fill="#202631" stroke="#3A4250"/>
+    <circle cx="1072" cy="262" r="9" fill="#4CC2FF"/>
+    <rect x="1088" y="256" width="88" height="11" rx="5" fill="#C3C8D0"/>
+    <rect x="1064" y="288" width="118" height="8" rx="4" fill="#3A4250"/>
+    <rect x="1064" y="288" width="74" height="8" rx="4" fill="#4CC2FF"/>
+    <rect x="1064" y="314" width="118" height="20" rx="6" fill="#4CC2FF" fill-opacity=".18"/>
+    <rect x="963" y="236" width="70" height="8" rx="4" fill="#2E3540"/>
+    <rect x="963" y="254" width="56" height="8" rx="4" fill="#2E3540"/>
+    <rect x="963" y="272" width="64" height="8" rx="4" fill="#2E3540"/>
+    <path d="M1080 388v24m-62 0h124" stroke="#5B6470" stroke-width="8" stroke-linecap="round"/>
+
+    <!-- sound waves -->
+    <g fill="none" stroke="#4CC2FF" stroke-linecap="round">
+      <path d="M1258 262a52 52 0 0 1 0 64" stroke-width="7" stroke-opacity=".9"/>
+      <path d="M1282 244a82 82 0 0 1 0 100" stroke-width="7" stroke-opacity=".6"/>
+      <path d="M1306 226a112 112 0 0 1 0 136" stroke-width="7" stroke-opacity=".32"/>
+    </g>
+
+    <!-- speaker -->
+    <ellipse cx="1430" cy="404" rx="86" ry="14" fill="#000000" fill-opacity=".35"/>
+    <path d="M1352 252c0-30 156-30 156 0v104c0 54-156 54-156 0z" fill="url(#pod)"/>
+    <ellipse cx="1430" cy="252" rx="78" ry="21" fill="#2A2E34" stroke="#4A505A"/>
+    <ellipse cx="1430" cy="252" rx="46" ry="12" fill="url(#top)"/>
+
+    <text x="80" y="566" font-size="18" fill="#6F7682">Open source  ·  MIT  ·  Windows 10 and 11  ·  English, Turkish and Traditional Chinese</text>
+    <text x="1510" y="594" text-anchor="end" font-size="15" fill="#6F7682">Illustration</text>
+  </g>
+</svg>

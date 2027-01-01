@@ -1,0 +1,51 @@
+<!-- Installs PodBridge for the current user, without administrator rights. build.ps1 packs this into the setup program
+     (rust/setup), which has the window and starts PodBridge afterwards. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- Given by build.ps1: the setup program uses it to tell when the same package is installed again. -->
+  <?ifndef ProductCode?><?define ProductCode="*"?><?endif?>
+  <!-- Never change the UpgradeCode: it is how a new version finds and replaces the installed one. -->
+  <Package Name="PodBridge" ProductCode="$(ProductCode)" Manufacturer="PodBridge" Version="$(Version)" Scope="perUser" Language="1028" Codepage="65001"
+           UpgradeCode="A73F7F0A-3F40-4F4C-8F37-E22C2C66631F">
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="已安裝較新版本的 PodBridge。 / A newer version of PodBridge is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="PodBridge.ico" SourceFile="app.ico" />
+    <Property Id="ARPPRODUCTICON" Value="PodBridge.ico" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <!-- An installed PodBridge stays where it is; upgrades and uninstalling need to find it there. -->
+    <Property Id="INSTALLFOLDER">
+      <RegistrySearch Id="InstalledIn" Root="HKCU" Key="Software\PodBridge" Name="InstallFolder" Type="raw" />
+    </Property>
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="PodBridge" />
+      </Directory>
+    </StandardDirectory>
+
+    <Component Id="App" Directory="INSTALLFOLDER" Guid="6FCF774A-4256-44ED-8AD3-5728FB964249">
+      <File Id="Exe" Source="$(Exe)" Name="PodBridge.exe" />
+      <!-- Read by the app (rust/src/install.rs) and by the setup program. -->
+      <RegistryValue Root="HKCU" Key="Software\PodBridge" Name="ProductCode" Type="string" Value="[ProductCode]" KeyPath="yes" />
+      <RegistryValue Root="HKCU" Key="Software\PodBridge" Name="Exe" Type="string" Value="[INSTALLFOLDER]PodBridge.exe" />
+      <RegistryValue Root="HKCU" Key="Software\PodBridge" Name="InstallFolder" Type="string" Value="[INSTALLFOLDER]" />
+      <RegistryValue Root="HKCU" Key="Software\PodBridge" Name="Version" Type="string" Value="$(FullVersion)" />
+      <!-- The same file the app creates on its first run, so there is only ever one shortcut. -->
+      <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="PodBridge" Target="[INSTALLFOLDER]PodBridge.exe" />
+      <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+      <RemoveFolder Id="RemovePrograms" Directory="ProgramsFolder" On="uninstall" />
+    </Component>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <CustomAction Id="Quit" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]PodBridge.exe&quot; --quit" Return="ignore" />
+    <CustomAction Id="CleanUp" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]PodBridge.exe&quot; --clean-up" Return="ignore" />
+    <InstallExecuteSequence>
+      <!-- Before Windows Installer looks for files that are in use. -->
+      <Custom Action="Quit" Before="InstallValidate" Condition="Installed OR WIX_UPGRADE_DETECTED" />
+      <!-- A real uninstall only; an upgrade keeps the settings. -->
+      <Custom Action="CleanUp" After="InstallInitialize" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

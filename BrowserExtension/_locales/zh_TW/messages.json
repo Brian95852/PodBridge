@@ -1,0 +1,22 @@
+{
+  "extensionName": { "message": "PodBridge 影音同步" },
+  "extensionDescription": { "message": "PodBridge 將聲音串流到 HomePod 時，依音訊延遲量延後影片畫面，讓嘴形和聲音對上。" },
+  "popupTitle": { "message": "影音同步" },
+  "statusLoading": { "message": "正在讀取狀態…" },
+  "grantAccess": { "message": "允許存取本機的 PodBridge" },
+  "syncToggle": { "message": "讓影片與聲音同步" },
+  "fineTune": { "message": "微調" },
+  "fineTuneHint": { "message": "畫面比聲音早就往右移，畫面比聲音晚就往左移。" },
+  "drmHint": { "message": "瀏覽器不允許延後受保護（DRM）的影片，例如 Netflix。" },
+  "needAccess": { "message": "PodBridge 需要存取權限。" },
+  "notRunning": { "message": "PodBridge 未執行。" },
+  "notStreaming": { "message": "PodBridge 已開啟，但沒有串流到 HomePod。影片會正常播放。" },
+  "delaying": {
+    "message": "正在 $DEVICE$ 播放，影片延後 $MS$ 毫秒。",
+    "placeholders": { "device": { "content": "$1" }, "ms": { "content": "$2" } }
+  },
+  "syncOff": {
+    "message": "正在 $DEVICE$ 播放，同步已關閉。",
+    "placeholders": { "device": { "content": "$1" } }
+  }
+}

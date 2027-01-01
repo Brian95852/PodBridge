@@ -1,0 +1,5 @@
+# Left over from the C# version, which is only on the local branch "csharp"
+bin/
+obj/
+dist/
+graphify-out/
