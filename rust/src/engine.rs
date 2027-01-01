@@ -1,6 +1,7 @@
 //! Runs capture, the sessions and reconnects. A list entry may stand for several HomePods (a stereo pair); each gets
 //! its own session, all on one timeline. `changed` is called on background threads.
 
+use crate::audio::devices;
 use crate::audio::local_output::LocalOutputControl;
 use crate::audio::loopback::LoopbackSource;
 use crate::protocol::mdns::{self, AirPlayDevice, ChannelMode, StreamMember};
@@ -13,6 +14,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+/// How often the HomePod is asked whether its volume was changed on the HomePod itself or from a phone.
+const VOLUME_POLL: Duration = Duration::from_secs(1);
 const BACKOFF_SECONDS: [u64; 6] = [1, 2, 4, 8, 15, 30];
 const BROWSE_WINDOW: Duration = Duration::from_secs(2);
 const MINIMUM_STABLE_UPTIME: Duration = Duration::from_secs(5);
@@ -80,6 +83,8 @@ struct Live {
     /// Sessions that are still being set up; closing them makes a disconnect immediate.
     connecting: Sessions,
     captured_device: Option<String>,
+    /// If that output stands for a HomePod, its ID.
+    captured_speaker: Option<String>,
 }
 
 struct Shared {
@@ -120,10 +125,16 @@ impl BridgeEngine {
         });
         let weak = Arc::downgrade(&shared);
         // One sender for the volume: requests do not pile up while the slider is dragged, the latest value always goes out.
+        // The same thread reads the HomePod's volume, so an old value cannot come back between two changes.
         thread::spawn(move || {
-            while requests.recv().is_ok() {
-                while requests.try_recv().is_ok() {}
+            loop {
+                let request = requests.recv_timeout(VOLUME_POLL);
                 let Some(shared) = weak.upgrade() else { return };
+                if request == Err(RecvTimeoutError::Timeout) {
+                    shared.follow_device_volume();
+                    continue;
+                }
+                while requests.try_recv().is_ok() {}
                 let (sessions, volume) = {
                     let live = lock(&shared.live);
                     (live.sessions.clone(), live.status.volume())
@@ -309,28 +320,59 @@ impl Shared {
         self.volume_changed();
     }
 
+    /// Takes over a volume that was set on the HomePod itself. In a group, the others follow.
+    fn follow_device_volume(&self) {
+        let (sessions, known) = {
+            let live = lock(&self.live);
+            (live.sessions.clone(), live.status.volume)
+        };
+        let Some(known) = known else { return };
+        let differs = |s: &Arc<AirPlaySession>| s.volume().ok().flatten().filter(|v| (v - known).abs() >= 1.0);
+        let Some(volume) = sessions.iter().find_map(differs) else { return };
+        {
+            let status = &mut lock(&self.live).status;
+            if status.volume != Some(known) {
+                return; // Changed here in the meantime; that is about to be sent.
+            }
+            (status.volume, status.muted_from) = (Some(volume), None);
+        }
+        log!("Volume set on the HomePod: {volume:.0}%");
+        self.local_output.reflect(volume);
+        (self.changed)();
+        if sessions.len() > 1 {
+            send_volume(&sessions, volume);
+        }
+    }
+
     fn volume_changed(&self) {
         (self.changed)();
         let _ = self.volume_requests.send(());
     }
 
     fn attach_local_output(&self) {
-        let (device, volume) = {
+        let (device, is_speaker, volume) = {
             let live = lock(&self.live);
-            (live.captured_device.clone(), live.status.display_volume())
+            (live.captured_device.clone(), live.captured_speaker.is_some(), live.status.display_volume())
         };
         if let Some(device) = device {
-            let (mute, link) = self.store.read(|s| (s.mute_local, s.volume_keys));
-            self.local_output.attach(device, volume, mute, link);
+            // A HomePod's own output makes no sound here; muted, it would look broken in Windows.
+            self.local_output.attach(device, volume, !is_speaker, self.store.read(|s| s.volume_keys));
         }
     }
 
     fn run(self: &Arc<Self>, device: AirPlayDevice, cancel: &Cancel) {
-        let weak = Arc::downgrade(self);
+        let (weak, left) = (Arc::downgrade(self), cancel.clone());
         let source = Arc::new(LoopbackSource::start(Arc::new(crate::log::write), move |id| {
             let Some(shared) = weak.upgrade() else { return };
+            let output = devices::enumerator().and_then(|e| devices::device_by_id(&e, &id));
+            let speaker = output.ok().and_then(|output| devices::speaker_id(&output));
             let streaming = {
                 let mut live = lock(&shared.live);
+                let before = std::mem::replace(&mut live.captured_speaker, speaker);
+                if before.is_some() && before != live.captured_speaker {
+                    // The user has left the HomePod's output. Ended here, before the new output is taken over.
+                    return left.cancel();
+                }
                 live.captured_device = Some(id);
                 !live.sessions.is_empty()
             };
@@ -344,7 +386,10 @@ impl Shared {
         let (state, detail) = self.keep_streaming(device, &source, cancel);
 
         source.stop();
-        lock(&self.live).captured_device = None;
+        {
+            let mut live = lock(&self.live);
+            (live.captured_device, live.captured_speaker) = (None, None);
+        }
         self.local_output.detach();
         self.set_state(state, detail);
     }
@@ -593,7 +638,7 @@ impl Shared {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::audio::devices::{self, Com, Player};
+    use crate::audio::devices::{Com, Player};
     use crate::protocol::mock_homepod::{Behavior, MockHomePod};
     use crate::settings::{LocalAudioSnapshot, Settings};
     use crate::tools::SavedVolume;
@@ -648,7 +693,7 @@ mod tests {
             port: pod.port,
             ..Default::default()
         };
-        let store = Arc::new(Store::in_memory(Settings { mute_local: true, volume_keys: true, ..Default::default() }));
+        let store = Arc::new(Store::in_memory(Settings { volume_keys: true, ..Default::default() }));
         let engine = BridgeEngine::new(store.clone(), || {});
         let state = |wanted: BridgeState| wait_for(&format!("{wanted:?}"), || engine.status().state == wanted);
 
@@ -679,8 +724,16 @@ mod tests {
         pod.wait_until("volume set in Windows", |r| (r.volume_db + 12.0).abs() < 0.1);
         speakers.set_mute(false).unwrap();
         wait_for("speakers muted again", muted);
+        lock(&pod.recorded).volume_db = -9.0;
+        wait_for("volume set on the HomePod", || {
+            (engine.status().display_volume() - 70.0).abs() < 0.1 && near(level(), 0.7)
+        });
+        engine.set_volume(60.0);
+        pod.wait_until("volume set in PodBridge again", |r| (r.volume_db + 12.0).abs() < 0.1);
         engine.toggle_mute();
         pod.wait_until("mute key", |r| r.volume_db == -144.0);
+        thread::sleep(VOLUME_POLL * 2);
+        assert!(engine.status().is_muted(), "reading the volume back keeps the mute");
         engine.step_volume(2.0);
         pod.wait_until("volume key unmutes", |r| (r.volume_db + 11.4).abs() < 0.1);
 

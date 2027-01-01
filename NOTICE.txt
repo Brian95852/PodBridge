@@ -13,5 +13,9 @@ The AirPlay 2 protocol sequence was reimplemented using these projects as a refe
 - pyatv, Copyright (c) Pierre Ståhl, MIT
   https://github.com/postlund/pyatv
 
+The audio driver in rust/driver, which PodBridge contains and can install, is the unchanged kernel driver of
+Synchronous Audio Router 0.14.0, Copyright (c) 2026 Itty Bitty Binaries, Inc., MIT (rust/driver/LICENSE)
+https://github.com/eiz/SynchronousAudioRouter
+
 The Rust libraries used, with their versions, are listed in rust/Cargo.lock and rust/setup/Cargo.lock.
 Their licenses are on https://crates.io.

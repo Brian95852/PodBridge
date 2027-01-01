@@ -1,6 +1,8 @@
 //! Connects the tray icon, the panel and the engine. Everything here runs on the thread with the message loop; other
 //! threads post messages to the main window.
 
+use crate::audio::devices;
+use crate::audio::speakers::{self, Speaker};
 use crate::engine::{BridgeEngine, BridgeState};
 use crate::lang::{self, Language};
 use crate::protocol::mdns::{self, AirPlayDevice};
@@ -12,13 +14,14 @@ use crate::ui::osd::VolumeOsd;
 use crate::ui::tray::{Badge, Tray};
 use crate::ui::{groups, presets, shell};
 use crate::updater::{self, UpdateInfo, Version};
-use crate::{firewall, install, log, status, t};
+use crate::{driver, firewall, install, log, status, t};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Media::Audio::eRender;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
@@ -32,6 +35,7 @@ const WM_UPDATE: u32 = WM_APP + 5;
 const BROWSE_TIMER: usize = 1;
 const UPDATE_TIMER: usize = 2;
 const QUIET_TIMER: usize = 3;
+const SPEAKER_TIMER: usize = 4;
 const BROWSE_INTERVAL_MS: u32 = 30_000;
 const BROWSE_WINDOW: Duration = Duration::from_millis(1800);
 const UPDATE_INTERVAL_SECONDS: u64 = 24 * 3600;
@@ -59,13 +63,11 @@ pub enum Action {
     SetStereoRight(String),
     ClearStereo,
     ToggleDevice(String),
-    AllowFirewall,
+    Allow,
     EditPresets,
     SetLatency(LatencyMode),
-    ToggleMuteLocal,
     ToggleVolumeKeys,
     ToggleAutoStart,
-    ToggleAutoConnect,
 }
 
 enum UpdateResult {
@@ -92,8 +94,12 @@ pub struct App {
     mailbox: Arc<Mutex<Mailbox>>,
     devices: RefCell<Vec<AirPlayDevice>>,
     browsing: Cell<bool>,
-    /// The first search of a run is followed by the automatic connection.
+    /// The first search of a run is not over yet.
     starting: Cell<bool>,
+    /// The HomePods' outputs in Windows.
+    speakers: RefCell<Vec<Speaker>>,
+    /// The ID of the one that is the default output, once that has been acted on.
+    on_speaker: RefCell<Option<String>>,
     last: RefCell<(BridgeState, Option<String>)>,
     volume_keys_taken: Cell<bool>,
     updating: Cell<bool>,
@@ -153,6 +159,8 @@ pub fn run(store: Store, after_update: bool, started: impl FnOnce(Poster)) {
         devices: RefCell::default(),
         browsing: Cell::new(false),
         starting: Cell::new(true),
+        speakers: RefCell::default(),
+        on_speaker: RefCell::default(),
         last: RefCell::default(),
         volume_keys_taken: Cell::new(false),
         updating: Cell::new(false),
@@ -179,6 +187,11 @@ pub fn run(store: Store, after_update: bool, started: impl FnOnce(Poster)) {
     APP.set(None);
 }
 
+/// The HomePod output that is the Windows output; None if that is another one.
+fn chosen_speaker() -> windows::core::Result<Option<String>> {
+    Ok(devices::speaker_id(&devices::default_device(&devices::enumerator()?, eRender)?))
+}
+
 impl App {
     fn start(&self, after_update: bool) {
         unsafe {
@@ -187,7 +200,8 @@ impl App {
                 log!("Ctrl+Alt+P is already used by another app");
             }
             SetTimer(Some(self.main), BROWSE_TIMER, BROWSE_INTERVAL_MS, None);
-            // First check a minute after start, so startup and auto-connect are not slowed down; then hourly ticks that
+            SetTimer(Some(self.main), SPEAKER_TIMER, 1000, None);
+            // First check a minute after start, so startup is not slowed down; then hourly ticks that
             // only go to GitHub once the last check is a day old.
             SetTimer(Some(self.main), UPDATE_TIMER, 60_000, None);
         }
@@ -234,9 +248,9 @@ impl App {
         self.tray.balloon(
             &t!("PodBridge is ready", "PodBridge hazır", "PodBridge 已就緒"),
             &t!(
-                "Click the tray icon and pick your HomePod. Ctrl+Alt+P toggles it quickly.",
-                "Görev çubuğundaki simgeye tıkla ve HomePod'unu seç. Ctrl+Alt+P ile hızlıca aç/kapat.",
-                "按一下系統匣圖示並選擇你的 HomePod。按 Ctrl+Alt+P 可快速開關。"
+                "Choose your HomePod as the output in the Windows sound settings. Ctrl+Alt+P toggles it quickly.",
+                "Windows ses ayarlarında çıkış olarak HomePod'unu seç. Ctrl+Alt+P ile hızlıca aç/kapat.",
+                "請在 Windows 音效設定中選擇 HomePod 作為輸出裝置。按 Ctrl+Alt+P 可快速開關。"
             ),
             false,
         );
@@ -247,9 +261,11 @@ impl App {
     }
 
     pub fn view(&self) -> View {
+        let status = self.engine.status();
         View {
             devices: self.devices.borrow().clone(),
-            status: self.engine.status(),
+            needs_permission: status.state == BridgeState::NeedsFirewall || driver::control_path().is_none(),
+            status,
             settings: self.store.get(),
             browsing: self.browsing.get(),
             auto_start: shell::auto_start(),
@@ -287,6 +303,7 @@ impl App {
                         self.check_for_updates(false);
                     }
                 }
+                SPEAKER_TIMER => self.follow_speaker(),
                 QUIET_TIMER => {
                     let _ = unsafe { KillTimer(Some(self.main), QUIET_TIMER) };
                     let idle = matches!(self.engine.status().state, BridgeState::Idle | BridgeState::TakenOver);
@@ -393,6 +410,7 @@ impl App {
             .store
             .read(|s| groups::build(&s.known_devices, s.stereo_left_id.as_deref(), s.stereo_right_id.as_deref()));
         self.devices.replace(list);
+        self.update_speakers();
     }
 
     pub fn refresh_devices(&self) {
@@ -424,26 +442,62 @@ impl App {
                 self.rebuild_devices();
             }
         }
-        if self.starting.replace(false) {
-            let wanted = self.store.read(|s| s.last_device_id.clone().filter(|_| s.auto_connect));
-            if let Some(device) = wanted.and_then(|id| self.device(&id))
-                && !self.engine.status().state.is_active()
-            {
-                if firewall::exists() {
-                    self.engine.connect(device);
-                } else {
-                    // The panel opens with the button for it; an unasked-for consent prompt at sign-in would be odd.
-                    self.engine.needs_firewall(device);
-                }
+        // Tries again with the ones that could not be created.
+        self.update_speakers();
+        self.starting.set(false);
+        self.flyout.sync(self);
+    }
+
+    /// Keeps one Windows output per entry in the panel.
+    fn update_speakers(&self) {
+        let installed = driver::control_path().is_some();
+        let devices = self.devices.borrow();
+        let wanted = if installed { devices.as_slice() } else { &[] };
+        let mut speakers = self.speakers.borrow_mut();
+        speakers.retain(|s| s.is_running() && wanted.iter().any(|d| d.id == s.pod && d.name == s.name));
+        for device in wanted {
+            if speakers.iter().all(|s| s.pod != device.id) {
+                speakers.push(Speaker::start(device.id.clone(), device.name.clone()));
             }
         }
-        self.flyout.sync(self);
+    }
+
+    /// Connects when a HomePod's output becomes the Windows output; the engine itself disconnects when it is left.
+    /// shortcut: away and back within a second is not noticed, use IMMNotificationClient here if that matters.
+    fn follow_speaker(&self) {
+        // The first search may still find a new address.
+        if self.starting.get() {
+            return;
+        }
+        if self.speakers.borrow().is_empty() {
+            self.on_speaker.take();
+            return;
+        }
+        let Ok(speaker) = chosen_speaker() else { return };
+        if *self.on_speaker.borrow() == speaker {
+            return;
+        }
+        self.on_speaker.replace(speaker.clone());
+        let Some(speaker) = speaker else { return };
+        let device = self.devices.borrow().iter().find(|d| speakers::speaker_id(&d.id, &d.name) == speaker).cloned();
+        if let Some(device) = device
+            && !self.engine.status().is_active_on(&device)
+        {
+            self.store.update(|s| s.last_device_id = Some(device.id.clone()));
+            if firewall::exists() {
+                self.engine.connect(device);
+            } else {
+                // The panel opens with the button for it; an unasked-for consent prompt at sign-in would be odd.
+                self.engine.needs_firewall(device);
+            }
+        }
     }
 
     fn device(&self, id: &str) -> Option<AirPlayDevice> {
         self.devices.borrow().iter().find(|d| d.id == id).cloned()
     }
 
+    /// Connects only to the HomePod that is the Windows output; for another one, Windows' list of outputs opens.
     fn toggle_device(&self, device: AirPlayDevice) {
         if self.engine.status().is_active_on(&device) {
             self.engine.disconnect();
@@ -451,12 +505,16 @@ impl App {
         }
         if !firewall::exists() {
             log!("No firewall rule, asking for permission");
-            if !self.request_firewall() {
+            self.request_permission();
+            if !firewall::exists() {
                 return;
             }
         }
-        self.store.update(|s| s.last_device_id = Some(device.id.clone()));
-        self.engine.connect(device);
+        if chosen_speaker().ok().flatten() == Some(speakers::speaker_id(&device.id, &device.name)) {
+            self.engine.connect(device);
+        } else {
+            let _ = std::process::Command::new("explorer.exe").arg("ms-settings:sound").spawn();
+        }
     }
 
     fn toggle_last(&self) {
@@ -473,19 +531,16 @@ impl App {
         }
     }
 
-    fn request_firewall(&self) -> bool {
-        match firewall::request() {
-            Ok(()) => true,
-            Err(error) => {
-                let text = t!(
-                    "Could not add the permission.\n\n{error}",
-                    "İzin eklenemedi.\n\n{error}",
-                    "無法加入權限。\n\n{error}"
-                );
-                shell::message_box(self.main, &text, MB_OK | MB_ICONWARNING);
-                false
-            }
+    fn request_permission(&self) {
+        if let Err(error) = firewall::request() {
+            let text = t!(
+                "Could not finish the setup.\n\n{error}",
+                "Kurulum tamamlanamadı.\n\n{error}",
+                "無法完成設定。\n\n{error}"
+            );
+            shell::message_box(self.main, &text, MB_OK | MB_ICONWARNING);
         }
+        self.update_speakers();
     }
 
     // ---------------------------------------------------------------- menus
@@ -621,9 +676,12 @@ impl App {
                     self.toggle_device(device);
                 }
             }
-            Action::AllowFirewall => {
-                if self.request_firewall()
-                    && let Some(device) = self.engine.status().device
+            Action::Allow => {
+                self.request_permission();
+                let status = self.engine.status();
+                if status.state == BridgeState::NeedsFirewall
+                    && firewall::exists()
+                    && let Some(device) = status.device
                 {
                     self.engine.connect(device);
                 }
@@ -650,17 +708,12 @@ impl App {
                     self.engine.restart_if_streaming();
                 }
             }
-            Action::ToggleMuteLocal => {
-                self.store.update(|s| s.mute_local = !s.mute_local);
-                self.engine.refresh_local_output();
-            }
             Action::ToggleVolumeKeys => {
                 self.store.update(|s| s.volume_keys = !s.volume_keys);
                 self.engine.refresh_local_output();
                 self.update_volume_keys();
             }
             Action::ToggleAutoStart => shell::set_auto_start(!shell::auto_start()),
-            Action::ToggleAutoConnect => self.store.update(|s| s.auto_connect = !s.auto_connect),
         }
         self.flyout.sync(self);
     }
@@ -678,7 +731,7 @@ impl App {
         if shell::message_box(self.main, &question, MB_YESNO | MB_ICONQUESTION) != IDYES {
             return;
         }
-        if firewall::exists()
+        if (firewall::exists() || driver::is_ours())
             && let Err(error) = firewall::request_removal()
         {
             let text = t!(

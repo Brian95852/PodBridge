@@ -646,7 +646,8 @@ impl AirPlaySession {
                 Err(e) => break e.to_string(),
             }
             while let Some(message) = Message::take(&mut plain) {
-                self.log(&format!("Event: {}", message.first_line));
+                let kind = bplist::decode(&message.body).ok().and_then(|body| body.get("type").cloned());
+                self.log(&format!("Event: {} {}", message.first_line, kind.map_or("".into(), |k| format!("{k:?}"))));
                 let cseq = message.cseq.map_or(String::new(), |c| format!("CSeq: {c}\r\n"));
                 let reply = format!("RTSP/1.0 200 OK\r\nServer: AirTunes/550.10\r\n{cseq}\r\n");
                 if stream.write_all(&sealer.seal(reply.as_bytes())).is_err() {

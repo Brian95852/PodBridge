@@ -76,14 +76,12 @@ pub struct Settings {
     pub low_buffer_ms: u32,
     pub balanced_buffer_ms: u32,
     pub stable_buffer_ms: u32,
-    pub mute_local: bool,
     pub volume_keys: bool,
     /// QoS tags on the stream's packets and Wi-Fi streaming mode while streaming.
     pub network_priority: bool,
     /// PodBridge's own stereo pair: the HomePods that play the left and the right channel.
     pub stereo_left_id: Option<String>,
     pub stereo_right_id: Option<String>,
-    pub auto_connect: bool,
     pub first_run_done: bool,
     pub auto_update: bool,
     /// Seconds since 1970. The C# version keeps its own "LastUpdateCheck", which is preserved in `other`.
@@ -108,12 +106,10 @@ impl Default for Settings {
             low_buffer_ms: DEFAULT_LOW_BUFFER_MS,
             balanced_buffer_ms: DEFAULT_BALANCED_BUFFER_MS,
             stable_buffer_ms: DEFAULT_STABLE_BUFFER_MS,
-            mute_local: true,
             volume_keys: true,
             network_priority: true,
             stereo_left_id: None,
             stereo_right_id: None,
-            auto_connect: false,
             first_run_done: false,
             auto_update: true,
             last_update_check_unix: 0,
@@ -273,7 +269,7 @@ mod tests {
             ("02:11:22:33:44:55", LatencyMode::Stable, Language::Turkish)
         );
         assert_eq!((s.low_buffer_ms, s.stable_buffer_ms), (MIN_BUFFER_MS, MAX_BUFFER_MS));
-        assert!(s.auto_connect && !s.mute_local && !s.auto_update);
+        assert!(s.volume_keys && !s.auto_update);
         assert!(s.known_devices[0].is_home_pod());
         assert_eq!(s.pending_restore.as_ref().unwrap().volume, 0.25);
 

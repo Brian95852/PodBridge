@@ -9,6 +9,11 @@ pub fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
+/// A list with one entry, in the form of a REG_MULTI_SZ.
+pub fn multi_wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0, 0]).collect()
+}
+
 /// Copies text into a fixed-size, zero-terminated field, cutting it if needed.
 pub fn copy_wide(text: &str, field: &mut [u16]) {
     field.fill(0);

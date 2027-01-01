@@ -32,6 +32,8 @@ pub struct View {
     pub settings: Settings,
     pub browsing: bool,
     pub auto_start: bool,
+    /// The firewall rule or the audio driver is missing.
+    pub needs_permission: bool,
 }
 
 #[derive(Default)]
@@ -214,13 +216,13 @@ impl Flyout {
 
 fn height(view: &View, scale: f32) -> i32 {
     let mut h = PAD + 44.0 + view.devices.len().max(1) as f32 * (ROW + 4.0);
-    if view.status.state == BridgeState::NeedsFirewall {
+    if view.needs_permission {
         h += 72.0;
     }
     if view.status.state == BridgeState::Failed {
         h += FAILED_EXTRA;
     }
-    h += 58.0 + 8.0 + 70.0 + 4.0 * 36.0 + PAD;
+    h += 58.0 + 8.0 + 70.0 + 2.0 * 36.0 + PAD;
     (h * scale) as i32
 }
 
@@ -265,7 +267,7 @@ fn status_text(view: &View) -> String {
         BridgeState::Connecting => t!("Connecting…", "Bağlanıyor…", "正在連線…"),
         BridgeState::Reconnecting => t!("Connection lost, {detail}", "Bağlantı koptu, {detail}", "連線中斷，{detail}"),
         BridgeState::NeedsFirewall => {
-            t!("Firewall permission needed", "Güvenlik duvarı izni gerekiyor", "需要防火牆權限")
+            t!("Permission needed", "İzin gerekiyor", "需要權限")
         }
         BridgeState::TakenOver | BridgeState::Failed => detail.clone(),
         BridgeState::Idle => t!("Pick a HomePod", "Bir HomePod seç", "選擇 HomePod"),
@@ -354,18 +356,18 @@ fn draw(canvas: &Canvas, view: &View, scale: f32, hover: Option<&Action>, draggi
         y += s(ROW + 4.0);
     }
 
-    if status.state == BridgeState::NeedsFirewall {
+    if view.needs_permission {
         canvas.fill_round(c.card, Rect::new(x, y, w, s(66.0)), s(6.0));
         let text = t!(
-            "The HomePod's clock packets are blocked. Windows needs a one-time permission.",
-            "HomePod'un saat paketleri engelleniyor. Windows'ta tek seferlik izin gerekli.",
-            "HomePod 的時鐘封包遭到封鎖，需要在 Windows 允許一次。"
+            "HomePods need a one-time permission to work as speakers in Windows.",
+            "HomePod'ların Windows'ta hoparlör olarak çalışması için tek seferlik izin gerekli.",
+            "需要在 Windows 允許一次，才能把 HomePod 當成喇叭使用。"
         );
         canvas.text(&text, &small, c.text, x + s(12.0), y + s(6.0), w - s(24.0));
         let button = Rect::new(x + s(12.0), y + s(40.0), s(100.0), s(22.0));
         canvas.fill_round(c.accent, button, s(4.0));
         canvas.text_centered(&t!("Allow", "İzin ver", "允許"), &small, c.accent_text, button);
-        regions.actions.push((button, Action::AllowFirewall));
+        regions.actions.push((button, Action::Allow));
         y += s(72.0);
     }
 
@@ -418,21 +420,11 @@ fn draw(canvas: &Canvas, view: &View, scale: f32, hover: Option<&Action>, draggi
 
     let options = [
         (
-            t!("Mute computer speakers", "Bilgisayar hoparlörünü sustur", "將電腦喇叭靜音"),
-            view.settings.mute_local,
-            Action::ToggleMuteLocal,
-        ),
-        (
             t!("Volume keys control the HomePod", "Ses tuşları HomePod'u yönetsin", "用音量鍵控制 HomePod"),
             view.settings.volume_keys,
             Action::ToggleVolumeKeys,
         ),
         (t!("Start with Windows", "Windows ile başlat", "隨 Windows 啟動"), view.auto_start, Action::ToggleAutoStart),
-        (
-            t!("Connect automatically at startup", "Açılışta otomatik bağlan", "啟動時自動連線"),
-            view.settings.auto_connect,
-            Action::ToggleAutoConnect,
-        ),
     ];
     for (label, on, action) in options {
         let mark = Rect::new(x, y + s(6.0), s(18.0), s(18.0));

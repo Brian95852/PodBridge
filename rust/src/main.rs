@@ -2,6 +2,7 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
 mod audio;
+mod driver;
 mod engine;
 mod firewall;
 mod install;
@@ -34,8 +35,15 @@ use windows::core::w;
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        Some(firewall::APPLY_ARGUMENT) => return ExitCode::from(firewall::apply_elevated(true, args.get(1)) as u8),
-        Some(firewall::REMOVE_ARGUMENT) => return ExitCode::from(firewall::apply_elevated(false, args.get(1)) as u8),
+        Some(firewall::REMOVE_ARGUMENT) => {
+            return elevated(&args, || {
+                driver::remove();
+                firewall::change_rule(false)
+            });
+        }
+        Some(driver::INSTALL_ARGUMENT) => {
+            return elevated(&args, || firewall::change_rule(true).and_then(|()| driver::install()));
+        }
         _ => {}
     }
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
@@ -62,6 +70,10 @@ fn main() -> ExitCode {
     let has = |name: &str| args.iter().any(|a| a == name);
     run_application(has(updater::AFTER_UPDATE_ARGUMENT), has(install::INSTALLED_ARGUMENT));
     ExitCode::SUCCESS
+}
+
+fn elevated(args: &[String], change: impl FnOnce() -> windows::core::Result<()>) -> ExitCode {
+    ExitCode::from(firewall::apply_elevated(change, args.get(1)) as u8)
 }
 
 /// The command-line tools; None if the arguments ask for none of them.
@@ -119,6 +131,7 @@ fn render(args: &[String]) -> AnyResult<i32> {
                 settings: Settings::default(),
                 browsing: false,
                 auto_start: true,
+                needs_permission: has("--permission"),
             };
             ui::flyout::render_to(path, &view, scale)
         }

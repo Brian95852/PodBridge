@@ -13,17 +13,17 @@ use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSin
 use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows::core::{BSTR, HRESULT, PCWSTR, Result, w};
 
-pub const APPLY_ARGUMENT: &str = "--firewall-apply";
 pub const REMOVE_ARGUMENT: &str = "--firewall-remove";
 
 const RULE_NAME: &str = "PodBridge HomePod";
 const PROTOCOL_UDP: i32 = 17;
 
-/// On failure, the reason to show the user.
+/// Adds the rule and installs the audio driver, with one consent prompt. On failure, the reason to show the user.
 pub fn request() -> std::result::Result<(), String> {
-    run_elevated(APPLY_ARGUMENT)
+    run_elevated(crate::driver::INSTALL_ARGUMENT)
 }
 
+/// Removes the audio driver as well, so there is one consent prompt for both.
 pub fn request_removal() -> std::result::Result<(), String> {
     run_elevated(REMOVE_ARGUMENT)
 }
@@ -62,9 +62,9 @@ fn run_elevated(argument: &str) -> std::result::Result<(), String> {
 }
 
 /// Runs in the elevated copy; returns the exit code.
-pub fn apply_elevated(add: bool, result_file: Option<&String>) -> i32 {
+pub fn apply_elevated(change: impl FnOnce() -> Result<()>, result_file: Option<&String>) -> i32 {
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    match change_rule(add) {
+    match change() {
         Ok(()) => 0,
         Err(e) => {
             if let Some(path) = result_file {
@@ -86,7 +86,7 @@ fn rules() -> Result<INetFwRules> {
     }
 }
 
-fn change_rule(add: bool) -> Result<()> {
+pub fn change_rule(add: bool) -> Result<()> {
     let rules = rules()?;
     let name = BSTR::from(RULE_NAME);
     unsafe {

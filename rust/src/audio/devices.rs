@@ -2,11 +2,16 @@
 
 use std::marker::PhantomData;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
+use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::*;
-use windows::core::{Error, PCWSTR, Result};
+use windows::core::{Error, GUID, PCWSTR, Result};
 
 pub const E_UNSUPPORTED_FORMAT: windows::core::HRESULT = AUDCLNT_E_UNSUPPORTED_FORMAT;
+
+/// Keeps PodBridge out of the volume mixer: it plays nothing but silence. Every stream needs it, because Windows decides
+/// with the first one.
+const HIDDEN: u32 = AUDCLNT_SESSIONFLAGS_DISPLAY_HIDE;
 
 /// COM for the current thread, released when dropped.
 pub struct Com(PhantomData<*const ()>);
@@ -40,10 +45,14 @@ pub fn default_device(enumerator: &IMMDeviceEnumerator, flow: EDataFlow) -> Resu
 #[cfg(test)]
 fn test_device(enumerator: &IMMDeviceEnumerator) -> Result<IMMDevice> {
     let name = std::env::var("PODBRIDGE_TEST_DEVICE").map_err(|_| Error::empty())?;
+    outputs(enumerator)?.into_iter().find(|d| friendly_name(d).contains(&name)).ok_or(Error::empty())
+}
+
+#[cfg(test)]
+pub fn outputs(enumerator: &IMMDeviceEnumerator) -> Result<Vec<IMMDevice>> {
     unsafe {
         let all = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
-        let devices = (0..all.GetCount()?).map(|i| all.Item(i)).collect::<Result<Vec<_>>>()?;
-        devices.into_iter().find(|d| friendly_name(d).contains(&name)).ok_or(Error::empty())
+        (0..all.GetCount()?).map(|i| all.Item(i)).collect()
     }
 }
 
@@ -61,9 +70,20 @@ pub fn device_id(device: &IMMDevice) -> Result<String> {
     }
 }
 
+fn property(device: &IMMDevice, key: &PROPERTYKEY) -> Option<String> {
+    let value = unsafe { device.OpenPropertyStore(STGM_READ).and_then(|store| store.GetValue(key)) };
+    value.ok().map(|value| value.to_string())
+}
+
 pub fn friendly_name(device: &IMMDevice) -> String {
-    unsafe { device.OpenPropertyStore(STGM_READ).and_then(|store| store.GetValue(&PKEY_Device_FriendlyName)) }
-        .map_or("?".into(), |name| name.to_string())
+    property(device, &PKEY_Device_FriendlyName).unwrap_or("?".into())
+}
+
+/// The ID given in `speakers.rs` if the output stands for a HomePod.
+pub fn speaker_id(device: &IMMDevice) -> Option<String> {
+    const SPEAKER_ID: PROPERTYKEY =
+        PROPERTYKEY { fmtid: GUID::from_u128(0xf4b15b6f_8c3f_48b6_a115_42fde19ef05b), pid: 0 };
+    property(device, &SPEAKER_ID).filter(|id| id.starts_with("PodBridge-"))
 }
 
 /// The shared-mode format of a device; Windows allocates it, so it is freed on drop.
@@ -116,7 +136,7 @@ impl Player {
             let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
             let format = MixFormat::of(&client)?;
             format.require_float()?;
-            client.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, buffer_ms * 10_000, 0, format.as_ptr(), None)?;
+            client.Initialize(AUDCLNT_SHAREMODE_SHARED, HIDDEN, buffer_ms * 10_000, 0, format.as_ptr(), None)?;
             let render: IAudioRenderClient = client.GetService()?;
             let player = Player {
                 capacity: client.GetBufferSize()?,
@@ -181,7 +201,7 @@ impl Recorder {
             let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
             let format = MixFormat::of(&client)?;
             format.require_float()?;
-            let flags = if loopback { AUDCLNT_STREAMFLAGS_LOOPBACK } else { 0 };
+            let flags = HIDDEN | if loopback { AUDCLNT_STREAMFLAGS_LOOPBACK } else { 0 };
             client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, buffer_ms * 10_000, 0, format.as_ptr(), None)?;
             let capture = client.GetService()?;
             client.Start()?;

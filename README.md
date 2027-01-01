@@ -10,7 +10,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-<sub>Windows 10 & 11 (x64) · HomePod & HomePod mini · English, Turkish & Traditional Chinese · no runtime or audio driver needed</sub>
+<sub>Windows 10 & 11 (x64) · HomePod & HomePod mini · English, Turkish & Traditional Chinese · no runtime needed</sub>
 
 </div>
 
@@ -56,8 +56,8 @@
   <tr>
     <td width="50%" valign="top">
       <h4>🔊 System-wide audio</h4>
-      Whatever plays on the default Windows output goes to the HomePod. Captured with WASAPI loopback, so no
-      virtual audio driver is installed.
+      Whatever plays on the PC goes to the HomePod. Every HomePod is [a speaker in
+      Windows](#homepods-as-windows-speakers): choose it like a Bluetooth speaker and PodBridge connects.
     </td>
     <td width="50%" valign="top">
       <h4>🎧 AirPlay 2, lossless</h4>
@@ -87,7 +87,7 @@
     <td width="50%" valign="top">
       <h4>🪟 A proper Windows app</h4>
       Windows 11 style panel and menus in light or dark, <code>Ctrl+Alt+P</code> hotkey, optional start with
-      Windows and auto-connect, automatic updates, and experimental stereo with two HomePods.
+      Windows, automatic updates, and experimental stereo with two HomePods.
     </td>
   </tr>
 </table>
@@ -103,8 +103,9 @@
 1. Download [`PodBridge-Setup.exe`](https://github.com/Brian95852/PodBridge/releases/latest/download/PodBridge-Setup.exe) from the latest release.
 2. Run it. Windows SmartScreen may warn because it is not signed: choose **More info > Run anyway**.
 3. Click **安裝** (Install), then **啟動** (Start); the setup window is in Traditional Chinese only. PodBridge goes to `%LOCALAPPDATA%\Programs\PodBridge`, for your user account only. Running a newer setup updates it.
-4. On first launch PodBridge adds itself to startup and to the Start menu. Both can be undone from the panel or with **Uninstall…** in the tray menu, which removes PodBridge with its settings and firewall rule.
-5. The first time you connect, Windows shows a UAC prompt. PodBridge adds one inbound firewall rule: UDP only, for this program only, from the local subnet only. The HomePod needs it to send clock sync and retransmit requests.
+4. On first launch PodBridge adds itself to startup and to the Start menu. Both can be undone from the panel or with **Uninstall…** in the tray menu, which removes PodBridge with its settings, firewall rule and audio driver.
+5. Click **Allow** in the panel and accept the UAC prompt. This installs the audio driver that makes [HomePods speakers in Windows](#homepods-as-windows-speakers) and adds one inbound firewall rule: UDP only, for this program only, from the local subnet only. The HomePod needs the rule to send clock sync and retransmit requests.
+6. Choose the HomePod as the output in the Windows sound settings or the taskbar's volume panel.
 
 If **Smart App Control** is turned on, Windows blocks unsigned programs that have no reputation, and PodBridge will not start.
 
@@ -114,21 +115,31 @@ Click the tray icon to open the panel.
 
 | Control | What it does |
 |---|---|
-| HomePod list | Click a HomePod to stream to it, click it again to stop. |
-| Volume | HomePod volume. The Windows volume keys do the same while streaming. |
+| HomePod list | Shows which HomePod is playing. Click that one to disconnect, and again to reconnect. Clicking another one opens the Windows sound settings, where you [choose the HomePod](#homepods-as-windows-speakers). |
+| Volume | HomePod volume; follows changes made on the HomePod itself. The Windows volume keys do the same while streaming. |
 | Latency: Low / Balanced / Stable | Buffer size of the stream. Takes effect immediately; an active stream reconnects for a moment. |
 | Latency: Edit | Change the buffer length of each preset (50 to 2000 ms). |
-| Mute computer speakers | Mutes the local speakers while streaming. |
 | Volume keys control the HomePod | While streaming, the volume and mute keys and the taskbar volume slider control the HomePod. Turn off to keep them on the computer. |
 | Start with Windows | Adds or removes PodBridge from startup. |
-| Connect automatically at startup | Reconnects to the last HomePod when PodBridge starts. |
 
 The tray icon shows a blue dot while streaming and an orange dot when something needs attention.
-`Ctrl+Alt+P` connects to or disconnects from the last used HomePod.
+`Ctrl+Alt+P` disconnects from the HomePod and connects to it again.
 
 While streaming, the volume up and down keys change the HomePod volume in 2% steps (hold to repeat), the mute key mutes and unmutes the HomePod, and the taskbar volume slider follows the HomePod. PodBridge takes the keys for itself during streaming, so Windows never unmutes the computer's speakers; instead of the Windows volume pop-up, PodBridge shows its own in the same place, with the HomePod level. When streaming stops, or with **Volume keys control the HomePod** turned off, the keys work on the computer as usual.
 
 Right-click the tray icon for **Open log folder**, **Language**, **Check for updates**, **Update automatically**, **Prioritize audio on the network**, **Uninstall…** and **Exit**.
+
+### HomePods as Windows speakers
+
+Every HomePod PodBridge has found gets its own entry in the Windows sound output list, under its own name, next to your speakers and Bluetooth headphones. PodBridge connects only when you choose a HomePod there; choosing another output disconnects.
+
+Windows only lists speakers that have a driver, so PodBridge asks once for permission to install one. It is the kernel driver of [Synchronous Audio Router](https://github.com/eiz/SynchronousAudioRouter), signed by Microsoft and included in PodBridge unchanged; nothing else of that program is installed. It needs Windows 10 version 2004 or later. Uninstalling PodBridge also removes the driver.
+
+- The entries exist while PodBridge runs.
+- The names come from the HomePods. After you rename one in the Home app, Windows gets a new entry with the new name; choose it again there.
+- At startup PodBridge connects if a HomePod is the Windows output.
+- After you disconnect in the panel, click the HomePod there again, or choose another output in Windows and then the HomePod, to reconnect.
+- Apps that are sent to a HomePod one by one in the Windows volume mixer are only heard if that HomePod is also the default output.
 
 ### Stereo with two HomePods (experimental)
 
@@ -243,9 +254,10 @@ Windows audio ──► WASAPI loopback ──► resampler ──► ring buffe
 | `rust/src/settings.rs` | Settings, latency presets and estimates |
 | `rust/src/status.rs` | Local status endpoint for the extension |
 | `rust/src/firewall.rs` | Firewall rule through an elevated copy of the app |
+| `rust/src/driver.rs`, `rust/driver/` | Installs the audio driver; the driver itself |
 | `rust/src/updater.rs` | Updates from GitHub releases |
 | `rust/src/protocol/` | AirPlay session, SRP, TLV8, binary plist, ALAC, encrypted framing, mDNS, a mock HomePod for the tests |
-| `rust/src/audio/` | Loopback capture, resampler, local speaker control |
+| `rust/src/audio/` | Loopback capture, resampler, local speaker control, HomePods as Windows speakers |
 | `rust/src/ui/` | Tray icon, panel, preset editor, volume pop-up |
 | `rust/src/tools/` | Measurement tools |
 | `rust/setup/`, `installer/` | Setup program and the MSI inside it |
@@ -267,7 +279,7 @@ Use **Check for updates** in the tray menu to check now, and **Update automatica
 
 ## Troubleshooting
 
-**"Firewall permission needed".** The HomePod's timing packets cannot reach the PC. Click **Allow** in the panel and accept the UAC prompt. The network profile does not matter; the rule covers all profiles but only the local subnet.
+**"Permission needed".** The HomePod's timing packets cannot reach the PC, or the audio driver is missing. Click **Allow** in the panel and accept the UAC prompt. The network profile does not matter; the firewall rule covers all profiles but only the local subnet.
 
 **"The HomePod refused pairing".** Check **Allow Speaker & TV Access** in the Home app (see Requirements).
 
@@ -275,7 +287,7 @@ Use **Check for updates** in the tray menu to check now, and **Update automatica
 
 **Crackling or dropouts.** Switch to Balanced or Stable, or raise the Low buffer with **Edit**, and try turning off **Prioritize audio on the network** in the tray menu. Every 30 seconds the log records underruns, retransmits and capture skips (buffered audio dropped on the computer), and every retransmit request is logged with how long ago the requested packets were sent; a request older than the buffer cannot be played in time.
 
-**Sound comes from the PC speakers as well.** Turn on **Mute computer speakers**.
+**A HomePod is missing in the Windows sound settings.** Open the panel. If it asks for permission, click **Allow**. The entries exist only while PodBridge runs.
 
 **Logs.** `%LOCALAPPDATA%\PodBridge\log.txt`, or **Open log folder** in the tray menu.
 
@@ -325,7 +337,7 @@ python tools/make-icons.py
 
 ## Known limitations
 
-- PodBridge does not appear as a separate device in the Windows sound list; that would need a signed kernel driver. It captures whatever goes to the default output.
+- PodBridge captures whatever goes to the default output, so sending only one app to the HomePod is not possible.
 - Only HomePods are listed. Apple TV and Mac receivers need PIN pairing, which is not implemented.
 - Stereo with two HomePods is experimental and has not been tried on real hardware. Multi-room playback (the same audio on several HomePods in different rooms) is not offered.
 - Games and other apps without A/V sync still feel the latency.

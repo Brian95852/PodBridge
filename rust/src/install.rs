@@ -2,7 +2,7 @@
 //! arguments below.
 
 use crate::ui::shell;
-use crate::{firewall, log, status};
+use crate::{driver, firewall, log, status};
 use std::process::Command;
 use std::time::Duration;
 use std::{env, io};
@@ -60,10 +60,10 @@ pub fn quit_running() {
 
 pub fn clean_up() {
     quit_running();
-    if firewall::exists()
+    if (firewall::exists() || driver::is_ours())
         && let Err(e) = firewall::request_removal()
     {
-        log!("Could not remove the firewall rule: {e}");
+        log!("Could not remove the firewall rule and driver: {e}");
     }
     shell::remove_traces();
 }
