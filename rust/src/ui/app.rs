@@ -12,7 +12,7 @@ use crate::ui::flyout::{Flyout, View};
 use crate::ui::menu::{self, Item};
 use crate::ui::osd::VolumeOsd;
 use crate::ui::tray::{Badge, Tray};
-use crate::ui::{groups, presets, shell};
+use crate::ui::{glyphs, groups, presets, shell};
 use crate::updater::{self, UpdateInfo, Version};
 use crate::{driver, firewall, install, log, status, t};
 use std::cell::{Cell, RefCell};
@@ -63,6 +63,9 @@ pub enum Action {
     SetStereoRight(String),
     ClearStereo,
     ToggleDevice(String),
+    ColorMenu(String),
+    /// The HomePod's ID and the color; None: the one it announces.
+    SetColor(String, Option<&'static str>),
     Allow,
     EditPresets,
     SetLatency(LatencyMode),
@@ -326,8 +329,10 @@ impl App {
                 }
                 // The keys never reach Windows while streaming, so its own volume pop-up does not appear; show ours.
                 let status = self.engine.status();
-                if status.state == BridgeState::Streaming {
-                    self.osd.show(status.display_volume(), status.is_muted());
+                if status.state == BridgeState::Streaming
+                    && let Some(device) = &status.device
+                {
+                    self.osd.show(status.display_volume(), status.is_muted(), self.picture(device));
                 }
             }
             WM_POWERBROADCAST if w.0 as u32 == PBT_APMRESUMEAUTOMATIC => self.engine.resumed_from_sleep(),
@@ -353,7 +358,8 @@ impl App {
             BridgeState::Idle | BridgeState::Connecting => (Badge::Idle, "PodBridge".into()),
             _ => (Badge::Warn, "PodBridge".into()),
         };
-        self.tray.update(badge, tip);
+        let in_use = status.device.as_ref().filter(|_| status.state != BridgeState::Idle);
+        self.tray.update(badge, in_use.map(|d| self.picture(d)), tip);
 
         let now = (status.state, status.device.map(|d| d.id));
         if self.last.replace(now.clone()) != now {
@@ -438,6 +444,9 @@ impl App {
             known.extend(found);
             known.sort_by(|a, b| a.name.cmp(&b.name));
             if known != before {
+                for d in &known {
+                    log!("HomePod: {}, {}, color {}", d.name, d.model, d.color.as_deref().unwrap_or("unknown"));
+                }
                 self.store.update(|s| s.known_devices = known);
                 self.rebuild_devices();
             }
@@ -576,6 +585,37 @@ impl App {
         items
     }
 
+    fn picture(&self, device: &AirPlayDevice) -> glyphs::Picture {
+        self.store.read(|s| glyphs::picture(device, &s.pod_colors))
+    }
+
+    fn color_menu(&self, device: &AirPlayDevice) -> Vec<Item> {
+        let picked = self.store.read(|s| s.pod_colors.get(&device.id).cloned());
+        let entry = |label, color: Option<&'static str>| {
+            Item::check(label, picked.as_deref() == color, Action::SetColor(device.id.clone(), color))
+        };
+        let name = &device.name;
+        let mut items = vec![
+            Item::disabled(t!("Color of {name}", "{name} rengi", "{name} 的顏色")),
+            Item::Separator,
+            entry(t!("Automatic", "Otomatik", "自動"), None),
+        ];
+        items.extend(glyphs::colors(&device.model).iter().map(|&(color, _)| {
+            let label = match color {
+                "white" => t!("White", "Beyaz", "白色"),
+                "midnight" => t!("Midnight or space gray", "Gece yarısı veya uzay grisi", "午夜色或太空灰"),
+                "blue" => t!("Blue", "Mavi", "藍色"),
+                "orange" => t!("Orange", "Turuncu", "橙色"),
+                "yellow" => t!("Yellow", "Sarı", "黃色"),
+                "green" => t!("Green", "Yeşil", "綠色"),
+                "pink" => t!("Pink", "Pembe", "粉紅色"),
+                _ => t!("Red", "Kırmızı", "紅色"),
+            };
+            entry(label, Some(color))
+        }));
+        items
+    }
+
     fn stereo_menu(&self) -> Vec<Item> {
         let (known, left, right) =
             self.store.read(|s| (s.known_devices.clone(), s.stereo_left_id.clone(), s.stereo_right_id.clone()));
@@ -661,6 +701,22 @@ impl App {
                 if let Some(action) = menu::show(owner, x, y, self.stereo_menu()) {
                     self.perform(action);
                 }
+            }
+            Action::ColorMenu(id) => {
+                // A pair shows its two HomePods, which have their own entries or come from the Home app.
+                if let Some(device) = self.device(&id).filter(|d| !d.is_group()) {
+                    let (owner, x, y) = self.flyout.menu_anchor(&Action::ToggleDevice(id));
+                    if let Some(action) = menu::show(owner, x, y, self.color_menu(&device)) {
+                        self.perform(action);
+                    }
+                }
+            }
+            Action::SetColor(id, color) => {
+                self.store.update(|s| match color {
+                    Some(color) => s.pod_colors.insert(id, color.into()),
+                    None => s.pod_colors.remove(&id),
+                });
+                self.engine_changed();
             }
             Action::SetStereoLeft(id) => {
                 let right = self.store.read(|s| s.stereo_right_id.clone()).filter(|r| *r != id);

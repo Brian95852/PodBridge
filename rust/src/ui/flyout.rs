@@ -207,6 +207,11 @@ impl Flyout {
                     app.perform(action);
                 }
             }
+            WM_RBUTTONUP => {
+                if let Some(Action::ToggleDevice(id)) = self.action_at(x, y) {
+                    app.perform(Action::ColorMenu(id));
+                }
+            }
             WM_CAPTURECHANGED => self.dragging.set(None),
             _ => return None,
         }
@@ -334,15 +339,16 @@ fn draw(canvas: &Canvas, view: &View, scale: f32, hover: Option<&Action>, draggi
         };
         let text = if active { c.accent_text } else { c.text };
         canvas.fill_round(fill, card, s(6.0));
-        let pod = |dx: f32, dy: f32, size: f32| {
-            glyphs::draw_home_pod(canvas, Rect::new(x + s(dx), y + s(dy), s(size), s(size)))
+        let pod = |device: &AirPlayDevice, dx: f32, dy: f32, size: f32| {
+            let picture = glyphs::picture(device, &view.settings.pod_colors);
+            glyphs::draw_home_pod(canvas, picture, Rect::new(x + s(dx), y + s(dy), s(size), s(size)))
         };
-        if device.is_group() {
+        if let [left, right] = device.members.as_slice() {
             // Two smaller HomePods side by side for a stereo pair.
-            pod(10.0, 15.0, 15.0);
-            pod(22.0, 15.0, 15.0);
+            pod(&left.device, 10.0, 15.0, 15.0);
+            pod(&right.device, 22.0, 15.0, 15.0);
         } else {
-            pod(12.0, 11.0, 22.0);
+            pod(device, 12.0, 11.0, 22.0);
         }
         let mut name_width = w - s(54.0);
         if active && status.state == BridgeState::Streaming {

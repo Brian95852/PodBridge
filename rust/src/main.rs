@@ -95,12 +95,12 @@ fn run_tool(args: &[String]) -> Option<AnyResult<i32>> {
         "--probe-volume" => tools::measure::probe_volume(),
         "--probe-keys" => tools::keys::run(),
         "--audio-status" => tools::audio_status().map(|()| 0),
-        "--render-ui" | "--render-osd" | "--render-presets" => render(args),
+        "--render-ui" | "--render-osd" | "--render-tray" | "--render-presets" => render(args),
         _ => return None,
     })
 }
 
-/// --render-ui, --render-osd and --render-presets <png>: draw a part of the UI into an image.
+/// --render-ui, --render-osd, --render-tray and --render-presets <png>: draw a part of the UI into an image.
 fn render(args: &[String]) -> AnyResult<i32> {
     let has = |name: &str| args.iter().any(|a| a == name);
     let path = args.get(1).ok_or("file name missing")?;
@@ -113,13 +113,18 @@ fn render(args: &[String]) -> AnyResult<i32> {
     let pod = |id: &str, name: &str| AirPlayDevice {
         id: id.into(),
         name: name.into(),
-        model: "AudioAccessory5,1".into(),
+        model: option(args, "--model").unwrap_or("AudioAccessory5,1").into(),
+        color: option(args, "--color").map(Into::into),
         address: "192.168.1.50".into(),
         port: 7000,
         ..Default::default()
     };
+    let picture = ui::glyphs::picture(&pod("1", ""), &Default::default());
     let saved = match args[0].as_str() {
-        "--render-osd" => ui::osd::render_to(path, number(args, "--percent", 42.0)?, has("--muted"), scale),
+        "--render-osd" => ui::osd::render_to(path, number(args, "--percent", 42.0)?, has("--muted"), picture, scale),
+        "--render-tray" => {
+            ui::glyphs::render_tray_to(path, (16.0 * scale) as i32, has("--streaming").then_some(picture))
+        }
         "--render-presets" => ui::presets::render_to(path, &Settings::default(), scale),
         _ => {
             let (living_room, kitchen) = (pod("1", "Living Room"), pod("2", "Kitchen"));

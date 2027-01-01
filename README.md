@@ -116,13 +116,14 @@ Click the tray icon to open the panel.
 | Control | What it does |
 |---|---|
 | HomePod list | Shows which HomePod is playing. Click that one to disconnect, and again to reconnect. Clicking another one opens the Windows sound settings, where you [choose the HomePod](#homepods-as-windows-speakers). |
+| HomePod pictures | Show the model and color. Every model is recognized, of the colors midnight (or space gray) and white; for another one, right-click the HomePod and pick it. |
 | Volume | HomePod volume; follows changes made on the HomePod itself. The Windows volume keys do the same while streaming. |
 | Latency: Low / Balanced / Stable | Buffer size of the stream. Takes effect immediately; an active stream reconnects for a moment. |
 | Latency: Edit | Change the buffer length of each preset (50 to 2000 ms). |
 | Volume keys control the HomePod | While streaming, the volume and mute keys and the taskbar volume slider control the HomePod. Turn off to keep them on the computer. |
 | Start with Windows | Adds or removes PodBridge from startup. |
 
-The tray icon shows a blue dot while streaming and an orange dot when something needs attention.
+The tray icon shows the HomePod in use, with a blue dot while streaming and an orange dot when something needs attention.
 `Ctrl+Alt+P` disconnects from the HomePod and connects to it again.
 
 While streaming, the volume up and down keys change the HomePod volume in 2% steps (hold to repeat), the mute key mutes and unmutes the HomePod, and the taskbar volume slider follows the HomePod. PodBridge takes the keys for itself during streaming, so Windows never unmutes the computer's speakers; instead of the Windows volume pop-up, PodBridge shows its own in the same place, with the HomePod level. When streaming stops, or with **Volume keys control the HomePod** turned off, the keys work on the computer as usual.
@@ -332,6 +333,7 @@ python tools/make-icons.py
 | `PodBridge --audio-status` | List output devices and the apps playing on them |
 | `PodBridge --render-ui <png> [--language tr\|zh-TW]` | Render the panel to an image |
 | `PodBridge --render-osd <png> [--percent 42] [--muted] [--light] [--scale 1.5]` | Render the volume pop-up to an image |
+| `PodBridge --render-tray <png> [--streaming] [--model AudioAccessory6,1] [--color 1] [--light] [--scale 1.5]` | Render the tray icon to an image |
 
 `--latency` is in frames at 44.1 kHz (5292 frames = 120 ms).
 

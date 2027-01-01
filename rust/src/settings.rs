@@ -6,6 +6,7 @@ use crate::protocol::session::SAMPLE_RATE;
 use crate::sync::lock;
 use crate::{log, t};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::{env, fs};
@@ -82,6 +83,8 @@ pub struct Settings {
     /// PodBridge's own stereo pair: the HomePods that play the left and the right channel.
     pub stereo_left_id: Option<String>,
     pub stereo_right_id: Option<String>,
+    /// Colors picked in the panel, by HomePod ID; the others are recognized.
+    pub pod_colors: BTreeMap<String, String>,
     pub first_run_done: bool,
     pub auto_update: bool,
     /// Seconds since 1970. The C# version keeps its own "LastUpdateCheck", which is preserved in `other`.
@@ -110,6 +113,7 @@ impl Default for Settings {
             network_priority: true,
             stereo_left_id: None,
             stereo_right_id: None,
+            pod_colors: BTreeMap::new(),
             first_run_done: false,
             auto_update: true,
             last_update_check_unix: 0,

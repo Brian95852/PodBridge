@@ -36,6 +36,8 @@ pub struct AirPlayDevice {
     pub id: String,
     pub name: String,
     pub model: String,
+    /// Number of the housing's color ("c").
+    pub color: Option<String>,
     pub address: String,
     pub port: u16,
     /// Stereo pair made in the Home app: both HomePods advertise the same "tsid" (tight sync ID).
@@ -157,6 +159,7 @@ fn parse(message: &[u8]) -> Vec<AirPlayDevice> {
             id: property("deviceid").unwrap_or_else(|| instance.clone()),
             name: name.to_owned(),
             model: property("model").unwrap_or_default(),
+            color: property("c"),
             address: address.to_string(),
             port: *port,
             pair_id: property("tsid"),

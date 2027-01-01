@@ -1,6 +1,6 @@
 [package]
 name = "podbridge"
-version = "3.0.0"
+version = "3.0.1-dev"
 edition = "2024"
 description = "Streams Windows audio to HomePod"
 license = "MIT"

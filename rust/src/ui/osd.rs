@@ -3,7 +3,7 @@
 //! this one. It never takes focus and lets the mouse pass through.
 
 use crate::ui::gfx::{self, Bitmap, Canvas, Color, Font, Rect};
-use crate::ui::glyphs;
+use crate::ui::glyphs::{self, Picture};
 use crate::ui::shell;
 use std::cell::Cell;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
@@ -25,6 +25,7 @@ const FADE_TIMER: usize = 2;
 struct Shown {
     percent: f64,
     muted: bool,
+    picture: Picture,
     scale: f32,
 }
 
@@ -52,9 +53,9 @@ impl VolumeOsd {
     }
 
     /// Shows or refreshes the pop-up at the bottom center of the primary screen.
-    pub fn show(&self, percent: f64, muted: bool) {
+    pub fn show(&self, percent: f64, muted: bool, picture: Picture) {
         let (area, scale) = shell::work_area(false);
-        self.shown.set(Shown { percent, muted, scale });
+        self.shown.set(Shown { percent, muted, picture, scale });
         let (width, height) = ((WIDTH * scale) as i32, (HEIGHT * scale) as i32);
         let x = area.left + (area.right - area.left - width) / 2;
         let y = area.bottom - height - (BOTTOM_GAP * scale) as i32;
@@ -95,7 +96,7 @@ impl VolumeOsd {
     }
 }
 
-fn draw(canvas: &Canvas, Shown { percent, muted, scale }: Shown) {
+fn draw(canvas: &Canvas, Shown { percent, muted, picture, scale }: Shown) {
     // The Windows pop-up follows the taskbar (system) theme, not the app theme.
     let light = glyphs::taskbar_uses_light_theme();
     let pick = |on_light, on_dark| Color(if light { on_light } else { on_dark });
@@ -111,7 +112,7 @@ fn draw(canvas: &Canvas, Shown { percent, muted, scale }: Shown) {
 
     // HomePod glyph instead of the speaker, so it is clear which device the keys control.
     let icon = Rect::new(s(16.0), middle - s(10.0), s(20.0), s(20.0));
-    glyphs::draw_home_pod(canvas, icon);
+    glyphs::draw_home_pod(canvas, picture, icon);
     if muted {
         let (far, out) = (icon.inflate(s(1.0), s(1.0)), icon);
         canvas.line(background, s(4.5), true, &[(far.x, far.y), (far.right(), far.y + far.h)]);
@@ -138,8 +139,8 @@ fn draw(canvas: &Canvas, Shown { percent, muted, scale }: Shown) {
 }
 
 /// Testing: draws the pop-up into an image without showing it.
-pub fn render_to(path: &str, percent: f64, muted: bool, scale: f32) -> bool {
+pub fn render_to(path: &str, percent: f64, muted: bool, picture: Picture, scale: f32) -> bool {
     let bitmap = Bitmap::new((WIDTH * scale) as i32, (HEIGHT * scale) as i32);
-    draw(&bitmap.canvas(), Shown { percent, muted, scale });
+    draw(&bitmap.canvas(), Shown { percent, muted, picture, scale });
     bitmap.save_png(path)
 }

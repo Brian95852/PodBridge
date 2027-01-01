@@ -2,7 +2,7 @@
 
 use crate::ui::app::WM_TRAY;
 use crate::ui::gfx::Color;
-use crate::ui::glyphs;
+use crate::ui::glyphs::{self, Picture};
 use crate::win::copy_wide;
 use std::cell::{Cell, RefCell};
 use windows::Win32::Foundation::HWND;
@@ -20,13 +20,19 @@ pub struct Tray {
     owner: HWND,
     icon: Cell<HICON>,
     badge: Cell<Badge>,
+    picture: Cell<Option<Picture>>,
     tip: RefCell<String>,
 }
 
 impl Tray {
     pub fn new(owner: HWND) -> Tray {
-        let tray =
-            Tray { owner, icon: Cell::default(), badge: Cell::new(Badge::Idle), tip: RefCell::new("PodBridge".into()) };
+        let tray = Tray {
+            owner,
+            icon: Cell::default(),
+            badge: Cell::new(Badge::Idle),
+            picture: Cell::default(),
+            tip: RefCell::new("PodBridge".into()),
+        };
         tray.redraw();
         tray.add();
         tray
@@ -55,17 +61,18 @@ impl Tray {
         self.notify(NIM_ADD, |data| self.describe(data));
     }
 
-    pub fn update(&self, badge: Badge, tip: String) {
-        if badge == self.badge.get() && tip == *self.tip.borrow() {
+    pub fn update(&self, badge: Badge, picture: Option<Picture>, tip: String) {
+        if badge == self.badge.get() && picture == self.picture.get() && tip == *self.tip.borrow() {
             return;
         }
         self.badge.set(badge);
+        self.picture.set(picture);
         self.tip.replace(tip);
         self.redraw();
         self.notify(NIM_MODIFY, |data| self.describe(data));
     }
 
-    /// The ring around the status dot has the color of the taskbar, also when it switches between light and dark.
+    /// The icon without a HomePod and the ring around the status dot suit the color of the taskbar, also when it switches between light and dark.
     pub fn theme_changed(&self) {
         self.redraw();
         self.notify(NIM_MODIFY, |data| self.describe(data));
@@ -77,7 +84,7 @@ impl Tray {
             Badge::Active => Some(Color(0x4CC2FF)),
             Badge::Warn => Some(Color(0xFFB900)),
         };
-        let old = self.icon.replace(glyphs::tray_icon(color));
+        let old = self.icon.replace(glyphs::tray_icon(self.picture.get(), color));
         let _ = unsafe { DestroyIcon(old) };
     }
 
