@@ -393,7 +393,7 @@ fn draw(canvas: &Canvas, view: &View, scale: f32, hover: Option<&Action>, draggi
     regions.slider = track;
     y += s(36.0);
 
-    canvas.line(c.line, 1.0, false, &[(x, y), (x + w, y)]);
+    canvas.line(c.line, 1.0, &[(x, y), (x + w, y)]);
     y += s(8.0);
 
     canvas.text(&t!("Latency", "Gecikme", "延遲"), &small, c.subtext, x, y, w);
@@ -437,7 +437,7 @@ fn draw(canvas: &Canvas, view: &View, scale: f32, hover: Option<&Action>, draggi
         canvas.fill_round(if on { c.accent } else { c.card }, mark, s(4.0));
         if on {
             let p = |dx: f32, dy: f32| (x + s(dx), y + s(dy));
-            canvas.line(c.accent_text, s(2.0), false, &[p(4.0, 15.0), p(8.0, 19.0), p(14.0, 10.0)]);
+            canvas.line(c.accent_text, s(2.0), &[p(4.0, 15.0), p(8.0, 19.0), p(14.0, 10.0)]);
         } else {
             canvas.stroke_round(c.subtext, 1.0, mark, s(4.0));
         }

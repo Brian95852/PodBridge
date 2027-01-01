@@ -210,6 +210,7 @@ impl Store {
         Store { settings: Mutex::new(settings.unwrap_or_default()), persist: true }
     }
 
+    #[cfg(test)]
     pub fn in_memory(settings: Settings) -> Store {
         Store { settings: Mutex::new(settings), persist: false }
     }

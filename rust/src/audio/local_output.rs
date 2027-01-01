@@ -1,5 +1,6 @@
-//! While streaming, ties the Windows volume to the HomePod: the volume keys and the taskbar slider control the HomePod
-//! directly. Optionally also mutes the computer's speakers. Everything is restored on release.
+//! While streaming, ties the Windows volume to the HomePod: the volume and mute keys and the taskbar slider
+//! control the HomePod, and Windows shows its own pop-up. The computer's own speakers
+//! are muted. Everything is restored on release.
 //! Loopback capture is not affected by the endpoint volume or mute.
 //!
 //! All device calls happen on one thread, so they cannot overlap and nothing waits on Windows audio with a lock held.
@@ -9,18 +10,32 @@ use crate::log;
 use crate::settings::{LocalAudioSnapshot, Store};
 use std::ptr::null;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::thread::{self, JoinHandle};
 use windows::Win32::Media::Audio::AUDIO_VOLUME_NOTIFICATION_DATA;
 use windows::Win32::Media::Audio::Endpoints::*;
 use windows::Win32::System::Com::CLSCTX_ALL;
-use windows::core::{Result, implement};
+use windows::core::{GUID, Result, implement};
 
-const EPSILON: f32 = 0.004;
+/// Marks PodBridge's own changes, so they are not taken for the user's.
+const OWN_CHANGE: GUID = GUID::from_u128(0x6f0c3a52_9f0e_4b7e_8a35_2f6b1d7c94e1);
+
+/// What an output is set to when it is taken over.
+#[derive(Clone, Copy)]
+pub struct Takeover {
+    /// The HomePod's level.
+    pub percent: f64,
+    /// Whether the HomePod is muted.
+    pub muted: bool,
+    /// The computer's own speakers: kept silent, whatever the user does with the mute key.
+    pub silence: bool,
+    /// The Windows volume and mute control the HomePod.
+    pub link: bool,
+}
 
 enum Command {
-    Attach { device_id: String, percent: f64, mute: bool, link: bool },
+    Attach(String, Takeover),
     Reflect(f64),
     Remute,
     RestoreLeftOver,
@@ -28,7 +43,7 @@ enum Command {
     Quit,
 }
 
-type OnVolume = Arc<dyn Fn(f64) + Send + Sync>;
+type OnVolume = Arc<dyn Fn(f64, bool) + Send + Sync>;
 
 pub struct LocalOutputControl {
     commands: Sender<Command>,
@@ -36,8 +51,8 @@ pub struct LocalOutputControl {
 }
 
 impl LocalOutputControl {
-    /// `on_volume` gets the percentage when the Windows volume is changed by something other than PodBridge.
-    pub fn start(store: Arc<Store>, on_volume: impl Fn(f64) + Send + Sync + 'static) -> LocalOutputControl {
+    /// `on_volume` gets the percentage and the mute when something other than PodBridge changes them in Windows.
+    pub fn start(store: Arc<Store>, on_volume: impl Fn(f64, bool) + Send + Sync + 'static) -> LocalOutputControl {
         let (commands, receiver) = mpsc::channel();
         let own = commands.clone();
         let on_volume: OnVolume = Arc::new(on_volume);
@@ -53,10 +68,9 @@ impl LocalOutputControl {
                 let mut attached: Option<Attached> = None;
                 for command in receiver {
                     match command {
-                        Command::Attach { device_id, percent, mute, link } => {
+                        Command::Attach(device_id, takeover) => {
                             drop(attached.take());
-                            match Attached::new(&store, &device_id, percent, mute, link, own.clone(), on_volume.clone())
-                            {
+                            match Attached::new(&store, &device_id, takeover, own.clone(), on_volume.clone()) {
                                 Ok(new) => attached = Some(new),
                                 Err(e) => log!("Could not take over the speakers: {e}"),
                             }
@@ -76,11 +90,11 @@ impl LocalOutputControl {
         LocalOutputControl { commands, thread }
     }
 
-    pub fn attach(&self, device_id: String, percent: f64, mute: bool, link: bool) {
-        let _ = self.commands.send(Command::Attach { device_id, percent, mute, link });
+    pub fn attach(&self, device_id: String, takeover: Takeover) {
+        let _ = self.commands.send(Command::Attach(device_id, takeover));
     }
 
-    /// Keeps the Windows indicator in line when the HomePod's volume is changed in PodBridge.
+    /// Keeps the Windows indicator in line when the HomePod's volume is changed in PodBridge, which also unmutes it.
     pub fn reflect(&self, percent: f64) {
         let _ = self.commands.send(Command::Reflect(percent));
     }
@@ -131,22 +145,11 @@ fn restore_left_over(store: &Store) {
 }
 
 struct Link {
-    mute_speakers: bool,
-    link_volume: bool,
-    last_scalar: AtomicU32,
+    silence: bool,
+    link: bool,
     remuting: AtomicBool,
     commands: Sender<Command>,
     on_volume: OnVolume,
-}
-
-impl Link {
-    fn last_scalar(&self) -> f32 {
-        f32::from_bits(self.last_scalar.load(Ordering::Relaxed))
-    }
-
-    fn set_last_scalar(&self, value: f32) {
-        self.last_scalar.store(value.to_bits(), Ordering::Relaxed);
-    }
 }
 
 #[implement(IAudioEndpointVolumeCallback)]
@@ -158,13 +161,11 @@ impl IAudioEndpointVolumeCallback_Impl for VolumeWatcher_Impl {
         let Some(data) = (unsafe { data.as_ref() }) else { return Ok(()) };
         let link = &self.0;
         // Something unmuted the speakers (volume up does); mute again right away so they do not blare.
-        if link.mute_speakers && !data.bMuted.as_bool() && !link.remuting.swap(true, Ordering::AcqRel) {
+        if link.silence && !data.bMuted.as_bool() && !link.remuting.swap(true, Ordering::AcqRel) {
             let _ = link.commands.send(Command::Remute);
         }
-        // The taskbar slider and other apps change the level here; the volume keys are taken by PodBridge directly.
-        if link.link_volume && (data.fMasterVolume - link.last_scalar()).abs() > EPSILON {
-            link.set_last_scalar(data.fMasterVolume);
-            (link.on_volume)(data.fMasterVolume as f64 * 100.0);
+        if link.link && data.guidEventContext != OWN_CHANGE {
+            (link.on_volume)(data.fMasterVolume as f64 * 100.0, data.bMuted.as_bool() && !link.silence);
         }
         Ok(())
     }
@@ -182,9 +183,7 @@ impl Attached {
     fn new(
         store: &Arc<Store>,
         device_id: &str,
-        percent: f64,
-        mute: bool,
-        link_volume: bool,
+        takeover: Takeover,
         commands: Sender<Command>,
         on_volume: OnVolume,
     ) -> Result<Attached> {
@@ -205,9 +204,8 @@ impl Attached {
             saved
         });
         let link = Arc::new(Link {
-            mute_speakers: mute,
-            link_volume,
-            last_scalar: AtomicU32::new(saved.volume.to_bits()),
+            silence: takeover.silence,
+            link: takeover.link,
             remuting: AtomicBool::new(false),
             commands,
             on_volume,
@@ -215,10 +213,9 @@ impl Attached {
         let attached =
             Attached { store: store.clone(), saved, volume, watcher: VolumeWatcher(link.clone()).into(), link };
         // From here on, an error drops `attached`, which restores the speakers.
-        attached.reflect(percent);
+        attached.reflect(takeover.percent);
         unsafe {
-            // Without muting, the speakers simply play at the HomePod's level.
-            attached.volume.SetMute(mute, null())?;
+            attached.volume.SetMute(takeover.silence || takeover.link && takeover.muted, &OWN_CHANGE)?;
             attached.volume.RegisterControlChangeNotify(&attached.watcher)?;
         }
         Ok(attached)
@@ -226,12 +223,15 @@ impl Attached {
 
     /// The Windows slider shows the HomePod's level while they are linked.
     fn reflect(&self, percent: f64) {
-        if !self.link.link_volume {
+        if !self.link.link {
             return;
         }
-        let scalar = (percent / 100.0) as f32;
-        self.link.set_last_scalar(scalar);
-        if let Err(e) = unsafe { self.volume.SetMasterVolumeLevelScalar(scalar, null()) } {
+        let result = unsafe {
+            self.volume
+                .SetMasterVolumeLevelScalar((percent / 100.0) as f32, &OWN_CHANGE)
+                .and_then(|()| self.volume.SetMute(self.link.silence, &OWN_CHANGE))
+        };
+        if let Err(e) = result {
             log!("Could not set the Windows volume: {e}");
         }
     }
@@ -239,7 +239,7 @@ impl Attached {
     fn remute(&self) {
         // Cleared first: an unmute that happens from here on asks again.
         self.link.remuting.store(false, Ordering::Release);
-        if let Err(e) = unsafe { self.volume.SetMute(true, null()) } {
+        if let Err(e) = unsafe { self.volume.SetMute(true, &OWN_CHANGE) } {
             log!("Re-mute: {e}");
         }
     }
@@ -268,7 +268,7 @@ mod tests {
     fn unplugged_output_is_not_forgotten() {
         let gone = LocalAudioSnapshot { device_id: "gone".into(), volume: 0.5, muted: false };
         let store = Arc::new(Store::in_memory(Settings { pending_restore: Some(gone), ..Default::default() }));
-        let control = LocalOutputControl::start(store.clone(), |_| {});
+        let control = LocalOutputControl::start(store.clone(), |_, _| {});
         control.restore_left_over();
         control.detach();
         assert!(store.read(|s| s.pending_restore.is_none() && s.unrestored.len() == 1));

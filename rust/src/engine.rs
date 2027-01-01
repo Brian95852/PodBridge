@@ -2,7 +2,7 @@
 //! its own session, all on one timeline. `changed` is called on background threads.
 
 use crate::audio::devices;
-use crate::audio::local_output::LocalOutputControl;
+use crate::audio::local_output::{LocalOutputControl, Takeover};
 use crate::audio::loopback::LoopbackSource;
 use crate::protocol::mdns::{self, AirPlayDevice, ChannelMode, StreamMember};
 use crate::protocol::session::{AirPlaySession, CloseReason, Logger, PacketFanout, SessionError, SessionOptions};
@@ -50,7 +50,7 @@ pub struct Status {
     pub detail: String,
     /// None until a HomePod has told its volume.
     volume: Option<f64>,
-    /// Set while muted with the mute key: the level the HomePod returns to.
+    /// Set while muted in Windows: the level the HomePod returns to.
     muted_from: Option<f64>,
 }
 
@@ -59,7 +59,7 @@ impl Status {
         self.volume.unwrap_or(0.0)
     }
 
-    /// The level to show in the pop-up: while muted, the level the HomePod returns to.
+    /// The level to show in Windows: while muted, the level the HomePod returns to.
     pub fn display_volume(&self) -> f64 {
         self.muted_from.unwrap_or(self.volume())
     }
@@ -110,9 +110,9 @@ impl BridgeEngine {
         let (volume_requests, requests) = mpsc::channel();
         let shared = Arc::new_cyclic(|weak: &std::sync::Weak<Shared>| {
             let weak = weak.clone();
-            let on_windows_volume = move |percent| {
+            let on_windows_volume = move |percent, muted| {
                 if let Some(shared) = weak.upgrade() {
-                    shared.apply_volume(percent, true);
+                    shared.windows_volume(percent, muted);
                 }
             };
             Shared {
@@ -217,7 +217,7 @@ impl BridgeEngine {
         }
     }
 
-    /// Applies changed "mute speakers" and "volume keys" settings to an active stream.
+    /// Applies a changed "volume keys" setting to an active stream.
     pub fn refresh_local_output(&self) {
         if self.status().state == BridgeState::Streaming {
             self.shared.attach_local_output();
@@ -225,30 +225,7 @@ impl BridgeEngine {
     }
 
     pub fn set_volume(&self, percent: f64) {
-        self.shared.apply_volume(percent, false);
-    }
-
-    /// A volume key: changes the HomePod by the same 2% step Windows uses. Starting from the muted level if the HomePod
-    /// is muted, like Windows does, so the key also unmutes.
-    pub fn step_volume(&self, delta: f64) {
-        let status = self.status();
-        if status.state == BridgeState::Streaming && status.volume.is_some() {
-            self.set_volume(((status.display_volume() + delta) / 2.0).round() * 2.0);
-        }
-    }
-
-    /// The mute key: silences the HomePod and brings back the previous level on the next press. The Windows volume is
-    /// left alone, so a volume key press also unmutes, at the new level.
-    pub fn toggle_mute(&self) {
-        {
-            let status = &mut lock(&self.shared.live).status;
-            let (BridgeState::Streaming, Some(volume)) = (status.state, status.volume) else { return };
-            match status.muted_from.take() {
-                Some(previous) => status.volume = Some(previous),
-                None => (status.muted_from, status.volume) = (Some(volume), Some(0.0)),
-            }
-        }
-        self.shared.volume_changed();
+        self.shared.apply_volume(percent);
     }
 
     /// Ends the stream and restores the speakers. Waits for that, but not forever.
@@ -308,14 +285,21 @@ impl Shared {
         (self.changed)();
     }
 
-    fn apply_volume(&self, percent: f64, from_windows: bool) {
+    fn apply_volume(&self, percent: f64) {
         let percent = percent.clamp(0.0, 100.0);
         {
             let status = &mut lock(&self.live).status;
             (status.volume, status.muted_from) = (Some(percent), None);
         }
-        if !from_windows {
-            self.local_output.reflect(percent);
+        self.local_output.reflect(percent);
+        self.volume_changed();
+    }
+
+    /// The volume or mute key, the taskbar slider or another app. A muted HomePod is at 0 and remembers its level.
+    fn windows_volume(&self, percent: f64, muted: bool) {
+        {
+            let status = &mut lock(&self.live).status;
+            (status.volume, status.muted_from) = if muted { (Some(0.0), Some(percent)) } else { (Some(percent), None) };
         }
         self.volume_changed();
     }
@@ -350,13 +334,15 @@ impl Shared {
     }
 
     fn attach_local_output(&self) {
-        let (device, is_speaker, volume) = {
+        let (device, is_speaker, percent, muted) = {
             let live = lock(&self.live);
-            (live.captured_device.clone(), live.captured_speaker.is_some(), live.status.display_volume())
+            let status = &live.status;
+            (live.captured_device.clone(), live.captured_speaker.is_some(), status.display_volume(), status.is_muted())
         };
         if let Some(device) = device {
             // A HomePod's own output makes no sound here; muted, it would look broken in Windows.
-            self.local_output.attach(device, volume, !is_speaker, self.store.read(|s| s.volume_keys));
+            let link = self.store.read(|s| s.volume_keys);
+            self.local_output.attach(device, Takeover { percent, muted, silence: !is_speaker, link });
         }
     }
 
@@ -730,11 +716,12 @@ mod tests {
         });
         engine.set_volume(60.0);
         pod.wait_until("volume set in PodBridge again", |r| (r.volume_db + 12.0).abs() < 0.1);
-        engine.toggle_mute();
-        pod.wait_until("mute key", |r| r.volume_db == -144.0);
+        // Muting works on a HomePod's own output only; other speakers stay silent anyway.
+        engine.shared.windows_volume(60.0, true);
+        pod.wait_until("muted in Windows", |r| r.volume_db == -144.0);
         thread::sleep(VOLUME_POLL * 2);
         assert!(engine.status().is_muted(), "reading the volume back keeps the mute");
-        engine.step_volume(2.0);
+        engine.shared.windows_volume(62.0, false);
         pod.wait_until("volume key unmutes", |r| (r.volume_db + 11.4).abs() < 0.1);
 
         // Dropped right after connecting: try again. Dropped later: another device has taken over.
@@ -771,6 +758,33 @@ mod tests {
         engine.restore_left_over_speakers();
         wait_for("left-over output restored", || untouched() && store.read(|s| s.unrestored.is_empty()));
         engine.shut_down();
+
+        // A HomePod's own output: the mute arrives along with the level, PodBridge's own changes do not.
+        let (sender, changes) = mpsc::channel();
+        let control = LocalOutputControl::start(store.clone(), move |p, muted| {
+            let _ = sender.send((p.round(), muted));
+        });
+        let takeover = Takeover { percent: 30.0, muted: false, silence: false, link: true };
+        control.attach(devices::device_id(&output).unwrap(), takeover);
+        wait_for("output taken over", || near(level(), 0.3) && !muted());
+        let quiet = || changes.recv_timeout(Duration::from_millis(400)).is_err();
+        assert!(quiet());
+        let next = || changes.recv_timeout(Duration::from_secs(2)).unwrap();
+        speakers.set_mute(true).unwrap();
+        assert_eq!(next(), (30.0, true));
+        speakers.set_volume(0.32).unwrap();
+        assert_eq!(next(), (32.0, true));
+        speakers.set_mute(false).unwrap();
+        assert_eq!(next(), (32.0, false));
+        speakers.set_mute(true).unwrap();
+        assert_eq!(next(), (32.0, true));
+        control.reflect(50.0);
+        wait_for("volume set in PodBridge unmutes", || near(level(), 0.5) && !muted());
+        assert!(quiet());
+        control.attach(devices::device_id(&output).unwrap(), Takeover { muted: true, ..takeover });
+        wait_for("still muted after a restart of the capture", || near(level(), 0.3) && muted());
+        control.detach();
+        assert!(untouched());
 
         playing.cancel();
         tone.join().unwrap();

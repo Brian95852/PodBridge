@@ -93,14 +93,13 @@ fn run_tool(args: &[String]) -> Option<AnyResult<i32>> {
         "--sweep" => tools::stream::sweep(args),
         "--measure" => tools::measure::run(args),
         "--probe-volume" => tools::measure::probe_volume(),
-        "--probe-keys" => tools::keys::run(),
         "--audio-status" => tools::audio_status().map(|()| 0),
-        "--render-ui" | "--render-osd" | "--render-tray" | "--render-presets" => render(args),
+        "--render-ui" | "--render-tray" | "--render-presets" => render(args),
         _ => return None,
     })
 }
 
-/// --render-ui, --render-osd, --render-tray and --render-presets <png>: draw a part of the UI into an image.
+/// --render-ui, --render-tray and --render-presets <png>: draw a part of the UI into an image.
 fn render(args: &[String]) -> AnyResult<i32> {
     let has = |name: &str| args.iter().any(|a| a == name);
     let path = args.get(1).ok_or("file name missing")?;
@@ -121,7 +120,6 @@ fn render(args: &[String]) -> AnyResult<i32> {
     };
     let picture = ui::glyphs::picture(&pod("1", ""), &Default::default());
     let saved = match args[0].as_str() {
-        "--render-osd" => ui::osd::render_to(path, number(args, "--percent", 42.0)?, has("--muted"), picture, scale),
         "--render-tray" => {
             ui::glyphs::render_tray_to(path, (16.0 * scale) as i32, has("--streaming").then_some(picture))
         }

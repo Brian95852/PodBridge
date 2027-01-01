@@ -3,7 +3,7 @@
 
 [package]
 name = "podbridge-setup"
-version = "3.0.1"
+version = "3.0.1-dev"
 edition = "2024"
 
 [build-dependencies]

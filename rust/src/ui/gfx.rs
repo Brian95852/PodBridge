@@ -191,31 +191,16 @@ impl Canvas {
         });
     }
 
-    pub fn stroke_rect(&self, color: Color, r: Rect) {
-        Self::pen(color, 1.0, |p| unsafe {
-            GdipDrawRectangle(self.0, p, r.x, r.y, r.w, r.h);
-        });
-    }
-
     pub fn fill_ellipse(&self, color: Color, r: Rect) {
         Self::brush(color.argb(), |b| unsafe {
             GdipFillEllipse(self.0, b, r.x, r.y, r.w, r.h);
         });
     }
 
-    pub fn stroke_ellipse(&self, color: Color, r: Rect) {
-        Self::pen(color, 1.0, |p| unsafe {
-            GdipDrawEllipse(self.0, p, r.x, r.y, r.w, r.h);
-        });
-    }
-
-    /// A line through the points, with round ends if `round`.
-    pub fn line(&self, color: Color, width: f32, round: bool, points: &[(f32, f32)]) {
+    /// A line through the points.
+    pub fn line(&self, color: Color, width: f32, points: &[(f32, f32)]) {
         let points: Vec<PointF> = points.iter().map(|&(x, y)| PointF { X: x, Y: y }).collect();
         Self::pen(color, width, |p| unsafe {
-            if round {
-                GdipSetPenLineCap197819(p, LineCapRound, LineCapRound, DashCapRound);
-            }
             GdipDrawLines(self.0, p, points.as_ptr(), points.len() as i32);
         });
     }

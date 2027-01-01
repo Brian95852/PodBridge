@@ -10,7 +10,6 @@ use crate::settings::{self, LatencyMode, Store};
 use crate::sync::{Cancel, lock};
 use crate::ui::flyout::{Flyout, View};
 use crate::ui::menu::{self, Item};
-use crate::ui::osd::VolumeOsd;
 use crate::ui::tray::{Badge, Tray};
 use crate::ui::{glyphs, groups, presets, shell};
 use crate::updater::{self, UpdateInfo, Version};
@@ -41,10 +40,6 @@ const BROWSE_WINDOW: Duration = Duration::from_millis(1800);
 const UPDATE_INTERVAL_SECONDS: u64 = 24 * 3600;
 
 const HOTKEY_TOGGLE: i32 = 1;
-const HOTKEY_UP: i32 = 2;
-const HOTKEY_DOWN: i32 = 3;
-const HOTKEY_MUTE: i32 = 4;
-const VOLUME_STEP: f64 = 2.0;
 
 /// Everything the user can click in the panel and the menus.
 #[derive(Clone, Debug, PartialEq)]
@@ -92,7 +87,6 @@ pub struct App {
     store: Arc<Store>,
     pub engine: BridgeEngine,
     pub flyout: Flyout,
-    pub osd: VolumeOsd,
     tray: Tray,
     mailbox: Arc<Mutex<Mailbox>>,
     devices: RefCell<Vec<AirPlayDevice>>,
@@ -104,7 +98,6 @@ pub struct App {
     /// The ID of the one that is the default output, once that has been acted on.
     on_speaker: RefCell<Option<String>>,
     last: RefCell<(BridgeState, Option<String>)>,
-    volume_keys_taken: Cell<bool>,
     updating: Cell<bool>,
     update_ready: Cell<Option<Version>>,
     update_announced: Cell<bool>,
@@ -156,7 +149,6 @@ pub fn run(store: Store, after_update: bool, started: impl FnOnce(Poster)) {
         main,
         engine: BridgeEngine::new(store.clone(), move || poster.post(WM_ENGINE)),
         flyout: Flyout::new(),
-        osd: VolumeOsd::new(),
         tray: Tray::new(main),
         mailbox: Arc::default(),
         devices: RefCell::default(),
@@ -165,7 +157,6 @@ pub fn run(store: Store, after_update: bool, started: impl FnOnce(Poster)) {
         speakers: RefCell::default(),
         on_speaker: RefCell::default(),
         last: RefCell::default(),
-        volume_keys_taken: Cell::new(false),
         updating: Cell::new(false),
         update_ready: Cell::new(None),
         update_announced: Cell::new(false),
@@ -316,25 +307,7 @@ impl App {
                 }
                 _ => {}
             },
-            WM_HOTKEY => {
-                match w.0 as i32 {
-                    HOTKEY_TOGGLE => {
-                        self.toggle_last();
-                        return true;
-                    }
-                    HOTKEY_UP => self.engine.step_volume(VOLUME_STEP),
-                    HOTKEY_DOWN => self.engine.step_volume(-VOLUME_STEP),
-                    HOTKEY_MUTE => self.engine.toggle_mute(),
-                    _ => return true,
-                }
-                // The keys never reach Windows while streaming, so its own volume pop-up does not appear; show ours.
-                let status = self.engine.status();
-                if status.state == BridgeState::Streaming
-                    && let Some(device) = &status.device
-                {
-                    self.osd.show(status.display_volume(), status.is_muted(), self.picture(device));
-                }
-            }
+            WM_HOTKEY => self.toggle_last(),
             WM_POWERBROADCAST if w.0 as u32 == PBT_APMRESUMEAUTOMATIC => self.engine.resumed_from_sleep(),
             WM_SETTINGCHANGE => {
                 self.tray.theme_changed();
@@ -376,37 +349,12 @@ impl App {
                 BridgeState::NeedsFirewall => self.flyout.show_near_tray(self),
                 _ => {}
             }
-            self.update_volume_keys();
             // After streaming stops, wait a little so that picking another HomePod is not interrupted by an update.
             if self.update_ready.get().is_some() && matches!(status.state, BridgeState::Idle | BridgeState::TakenOver) {
                 unsafe { SetTimer(Some(self.main), QUIET_TIMER, 30_000, None) };
             }
         }
         self.flyout.sync(self);
-    }
-
-    /// While streaming (and unless turned off) the volume and mute keys go to PodBridge instead of Windows. Taking the
-    /// keys means Windows never unmutes the computer's speakers, so nothing leaks from them.
-    fn update_volume_keys(&self) {
-        let take = self.engine.status().state == BridgeState::Streaming && self.store.read(|s| s.volume_keys);
-        if self.volume_keys_taken.replace(take) == take {
-            return;
-        }
-        // Volume up and down repeat while held, like the Windows keys do; mute does not.
-        let keys = [
-            (HOTKEY_UP, VK_VOLUME_UP, HOT_KEY_MODIFIERS(0)),
-            (HOTKEY_DOWN, VK_VOLUME_DOWN, HOT_KEY_MODIFIERS(0)),
-            (HOTKEY_MUTE, VK_VOLUME_MUTE, MOD_NOREPEAT),
-        ];
-        for (id, key, modifiers) in keys {
-            unsafe {
-                if !take {
-                    let _ = UnregisterHotKey(Some(self.main), id);
-                } else if RegisterHotKey(Some(self.main), id, modifiers, key.0 as u32).is_err() {
-                    log!("Volume key {:#x} is taken by another app", key.0);
-                }
-            }
-        }
     }
 
     // ---------------------------------------------------------------- HomePods
@@ -767,7 +715,6 @@ impl App {
             Action::ToggleVolumeKeys => {
                 self.store.update(|s| s.volume_keys = !s.volume_keys);
                 self.engine.refresh_local_output();
-                self.update_volume_keys();
             }
             Action::ToggleAutoStart => shell::set_auto_start(!shell::auto_start()),
         }

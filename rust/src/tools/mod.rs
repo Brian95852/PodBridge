@@ -1,6 +1,5 @@
 //! Command-line tools for testing and measuring.
 
-pub mod keys;
 pub mod measure;
 pub mod stream;
 

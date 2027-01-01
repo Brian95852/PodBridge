@@ -68,8 +68,8 @@
   <tr>
     <td width="50%" valign="top">
       <h4>⌨️ Feels built in</h4>
-      While streaming, the volume keys and taskbar slider control the HomePod, the mute key mutes it, a Windows 11
-      style pop-up shows the level, and the computer's speakers stay quiet. Everything is restored when you
+      While streaming, the volume keys and taskbar slider control the HomePod, the mute key mutes it,
+      and Windows shows its own volume pop-up. Everything is restored when you
       disconnect.
     </td>
     <td width="50%" valign="top">
@@ -120,13 +120,13 @@ Click the tray icon to open the panel.
 | Volume | HomePod volume; follows changes made on the HomePod itself. The Windows volume keys do the same while streaming. |
 | Latency: Low / Balanced / Stable | Buffer size of the stream. Takes effect immediately; an active stream reconnects for a moment. |
 | Latency: Edit | Change the buffer length of each preset (50 to 2000 ms). |
-| Volume keys control the HomePod | While streaming, the volume and mute keys and the taskbar volume slider control the HomePod. Turn off to keep them on the computer. |
+| Volume keys control the HomePod | While streaming, the volume and mute keys and the taskbar volume slider control the HomePod. |
 | Start with Windows | Adds or removes PodBridge from startup. |
 
 The tray icon shows the HomePod in use, with a blue dot while streaming and an orange dot when something needs attention.
 `Ctrl+Alt+P` disconnects from the HomePod and connects to it again.
 
-While streaming, the volume up and down keys change the HomePod volume in 2% steps (hold to repeat), the mute key mutes and unmutes the HomePod, and the taskbar volume slider follows the HomePod. PodBridge takes the keys for itself during streaming, so Windows never unmutes the computer's speakers; instead of the Windows volume pop-up, PodBridge shows its own in the same place, with the HomePod level. When streaming stops, or with **Volume keys control the HomePod** turned off, the keys work on the computer as usual.
+While streaming, the volume and mute keys and the taskbar volume slider control the HomePod, and Windows shows its own volume pop-up. With **Volume keys control the HomePod** turned off, the HomePod keeps its level; change it in the panel or on the HomePod.
 
 Right-click the tray icon for **Open log folder**, **Language**, **Check for updates**, **Update automatically**, **Prioritize audio on the network**, **Uninstall…** and **Exit**.
 
@@ -259,7 +259,7 @@ Windows audio ──► WASAPI loopback ──► resampler ──► ring buffe
 | `rust/src/updater.rs` | Updates from GitHub releases |
 | `rust/src/protocol/` | AirPlay session, SRP, TLV8, binary plist, ALAC, encrypted framing, mDNS, a mock HomePod for the tests |
 | `rust/src/audio/` | Loopback capture, resampler, local speaker control, HomePods as Windows speakers |
-| `rust/src/ui/` | Tray icon, panel, preset editor, volume pop-up |
+| `rust/src/ui/` | Tray icon, panel, preset editor |
 | `rust/src/tools/` | Measurement tools |
 | `rust/setup/`, `installer/` | Setup program and the MSI inside it |
 | `BrowserExtension/` | Video sync extension (Manifest V3) |
@@ -329,10 +329,8 @@ python tools/make-icons.py
 | `PodBridge --measure --ip <ip> --latency 5292 --volume 25` | Measure end-to-end latency with the microphone (data stays in memory) |
 | `PodBridge --sweep --ip <ip> --values 200,150,120,100 --seconds 15` | Play the PC audio with a series of buffers to find the smallest clean one by ear |
 | `PodBridge --probe-volume` | Check that loopback capture is independent of the endpoint volume |
-| `PodBridge --probe-keys` | Press the volume and mute keys in software and check that they reach PodBridge without unmuting the speakers; volume and mute are restored |
 | `PodBridge --audio-status` | List output devices and the apps playing on them |
 | `PodBridge --render-ui <png> [--language tr\|zh-TW]` | Render the panel to an image |
-| `PodBridge --render-osd <png> [--percent 42] [--muted] [--light] [--scale 1.5]` | Render the volume pop-up to an image |
 | `PodBridge --render-tray <png> [--streaming] [--model AudioAccessory6,1] [--color 1] [--light] [--scale 1.5]` | Render the tray icon to an image |
 
 `--latency` is in frames at 44.1 kHz (5292 frames = 120 ms).

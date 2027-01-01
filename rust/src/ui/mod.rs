@@ -4,7 +4,6 @@ pub mod gfx;
 pub mod glyphs;
 pub mod groups;
 pub mod menu;
-pub mod osd;
 pub mod presets;
 pub mod shell;
 pub mod tray;
