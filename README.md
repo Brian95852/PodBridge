@@ -25,7 +25,7 @@
       The volume keys turn the HomePod up and down, the computer's speakers go quiet while you stream, and a
       browser extension delays video so lips and sound line up.
       <br><br>
-      Small (about 2 MB), installs without administrator rights, and keeps itself up to date.
+      Small (about 2.5 MB), installs without administrator rights, and keeps itself up to date.
     </td>
     <td width="45%" align="center">
       <img src="docs/panel.png" alt="PodBridge panel" width="300">
@@ -292,8 +292,8 @@ The result is `target\release\PodBridge.exe`, a single file without further requ
 
 `build.ps1` in the main folder builds the app, packs it into an MSI and puts that into the setup program:
 `dist\PodBridge-Setup-<version>.exe`. It needs PowerShell 7 and WiX 5 (`dotnet tool install -g wix --version 5.0.2`).
-The version is in `rust\Cargo.toml` and `rust\setup\Cargo.toml`. Pushing a tag such as `v3.0.0` that matches it
-builds and publishes a release (`.github/workflows/release.yml`).
+The version is in `rust\Cargo.toml` and `rust\setup\Cargo.toml`. `release.ps1` runs the tests, builds
+everything on this computer and uploads it as a GitHub release.
 
 One more test only runs when asked for. It streams from a real output device and changes its volume:
 
